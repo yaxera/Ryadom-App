@@ -559,6 +559,7 @@ public partial class MainWindow : Window
             SendTargetEyebrow.Text = "Получатель";
             SendTargetIconBack.Background = (Brush)FindResource("QuietSurfaceBrush");
             SendTargetIcon.Foreground = (Brush)FindResource("SubtleBrush");
+            SendTargetIcon.Text = "\uE7F8";
         }
         else
         {
@@ -573,6 +574,7 @@ public partial class MainWindow : Window
             SendTargetIcon.Foreground = online
                 ? (Brush)FindResource("AccentBrush")
                 : (Brush)FindResource("SubtleBrush");
+            SendTargetIcon.Text = selected.IconGlyph;
         }
 
         var sourceCount = _stagedGroups.Sum(g => g.Files.Count);

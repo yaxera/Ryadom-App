@@ -140,6 +140,9 @@ public sealed class MainActivity : Activity
             UpdateBottomBar();
         }
 
+        // The file picker and a fresh launch may leave the list scrolled past the
+        // recipients. Always bring the recipients and the empty-state hint back into view.
+        _scroll?.Post(() => _scroll?.ScrollTo(0, 0));
         ShowNextPendingOffer();
     }
 

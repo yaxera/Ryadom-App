@@ -83,4 +83,5 @@ internal sealed class HelloFrame
     public string Name { get; set; } = "";
     public string PublicKey { get; set; } = "";
     public int TcpPort { get; set; }
+    public string DeviceType { get; set; } = "desktop";
 }

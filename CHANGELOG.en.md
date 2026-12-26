@@ -4,6 +4,18 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.3] — 2026-12-26
+
+### Added
+
+- **TCP computer discovery as a fallback for Android.** If unicast UDP probes receive no answer, Android connects over TCP to port `47821` of the addresses in its Wi-Fi `/24` subnet and sends `discover`. The updated core replies with `discover-reply` containing the ID, name, public key, TCP port, and device type; the phone adds the computer to its list. This works even when the Wi-Fi driver blocks incoming UDP replies. The fallback TCP discovery requires the Windows version to be updated to 1.5.3 as well.
+- **Phone icon in the Windows app.** Network messages now carry `deviceType` (`phone` for Android, `desktop` for Windows). An Android device's card in the Windows main window and the selected recipient show a smartphone icon instead of a laptop; the device type is also stored for trusted devices in Settings.
+
+### Fixed
+
+- **Android: device list after returning to the app.** On resume, the main page scrolls back to the top so the recipients list and the empty-state hint are not left off-screen.
+- Windows and Android application versions bumped to 1.5.3. The Android interface remains Russian.
+
 ## [1.5.2] — 2026-12-26
 
 ### Fixed

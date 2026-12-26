@@ -200,7 +200,13 @@ public sealed class TransferCoordinator : IDisposable
         lock (_sync)
         {
             return _config.TrustedDevices
-                .Select(d => new TrustedDevice { DeviceId = d.DeviceId, Name = d.Name, AddedAtUtc = d.AddedAtUtc })
+                .Select(d => new TrustedDevice
+                {
+                    DeviceId = d.DeviceId,
+                    Name = d.Name,
+                    AddedAtUtc = d.AddedAtUtc,
+                    DeviceType = d.DeviceType
+                })
                 .ToList();
         }
     }
@@ -332,6 +338,9 @@ public sealed class TransferCoordinator : IDisposable
         }
 
         List<TrustedDevice> backup;
+        var currentDeviceType = GetPeers()
+            .FirstOrDefault(peer => string.Equals(peer.Id, peerId, StringComparison.OrdinalIgnoreCase))
+            ?.DeviceType;
         lock (_sync)
         {
             backup = CloneTrusted(_config.TrustedDevices);
@@ -346,12 +355,17 @@ public sealed class TransferCoordinator : IDisposable
                     {
                         DeviceId = peerId.ToLowerInvariant(),
                         Name = cleanName,
-                        AddedAtUtc = DateTimeOffset.UtcNow
+                        AddedAtUtc = DateTimeOffset.UtcNow,
+                        DeviceType = currentDeviceType ?? "desktop"
                     });
                 }
                 else
                 {
                     existing.Name = cleanName;
+                    if (currentDeviceType is not null)
+                    {
+                        existing.DeviceType = currentDeviceType;
+                    }
                 }
             }
             else
@@ -1032,7 +1046,24 @@ public sealed class TransferCoordinator : IDisposable
             using (var doc = await Wire.ReadAsync(stream, Wire.MaxOfferBytes, lifetime).ConfigureAwait(false))
             {
                 var root = doc.RootElement;
-                if (Wire.MessageType(root) != "offer")
+                var messageType = Wire.MessageType(root);
+                if (messageType == "discover")
+                {
+                    await TrySendAsync(stream, new
+                    {
+                        type = "discover-reply",
+                        app = "ryadom",
+                        protocol = Wire.Version,
+                        id = _config.DeviceId.ToLowerInvariant(),
+                        name = _config.DisplayName,
+                        publicKey = _publicKeyBase64,
+                        tcpPort = _tcpPort,
+                        deviceType = OperatingSystem.IsAndroid() ? "phone" : "desktop"
+                    }, lifetime).ConfigureAwait(false);
+                    return;
+                }
+
+                if (messageType != "offer")
                 {
                     await TrySendAsync(stream, new { type = "error", message = "Ожидалось предложение передачи." }, lifetime).ConfigureAwait(false);
                     return;
@@ -1734,7 +1765,13 @@ public sealed class TransferCoordinator : IDisposable
     };
 
     private static List<TrustedDevice> CloneTrusted(IEnumerable<TrustedDevice> devices) =>
-        devices.Select(d => new TrustedDevice { DeviceId = d.DeviceId, Name = d.Name, AddedAtUtc = d.AddedAtUtc }).ToList();
+        devices.Select(d => new TrustedDevice
+        {
+            DeviceId = d.DeviceId,
+            Name = d.Name,
+            AddedAtUtc = d.AddedAtUtc,
+            DeviceType = d.DeviceType
+        }).ToList();
 
     private static TransferSnapshot ToSnapshot(TransferState state) => new(
         state.Id,

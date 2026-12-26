@@ -60,6 +60,16 @@ broadcast `/24` (обычный домашний Wi-Fi). Дополнитель�
 частной сети, а сеть в Windows отмечена как частная. Ошибка запуска сетевого
 приёма теперь показывается прямо в пустом списке устройств.
 
+Если UDP-ответы всё равно не доходят, Android после безрезультатного поиска
+подключается по TCP к порту `47821` адресов своей подсети `/24` и отправляет
+кадр `{"type":"discover","app":"ryadom","protocol":1}`. Обновлённое
+Windows-приложение отвечает `discover-reply` (id, имя, публичный ключ, TCP-порт
+и `deviceType`), после чего телефон добавляет его в список устройств. Это
+обходит блокировку входящих UDP-ответов на стороне телефона; для работы
+нужно обновить и Windows-версию до 1.5.3. В `hello`/`discover-reply` Android
+передаёт `deviceType: "phone"`, Windows — `"desktop"`: десктопная версия
+показывает для телефона значок смартфона вместо ноутбука.
+
 ## Сборка
 
 Требуются .NET SDK 9 с workload `android`, JDK 17 и Android SDK 35
@@ -71,7 +81,7 @@ dotnet workload install android
 dotnet build .\src\Ryadom.Android\Ryadom.Android.csproj -c Release `
   -p:AndroidSdkDirectory=C:\Android\Sdk -p:JavaSdkDirectory=C:\Android\jdk
 
-# Сборка + копирование подписанного APK в dist\Ryadom-1.5.2-android.apk
+# Сборка + копирование подписанного APK в dist\Ryadom-1.5.3-android.apk
 powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 ```
 

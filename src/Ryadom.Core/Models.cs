@@ -45,6 +45,7 @@ public sealed class TrustedDevice
     public string DeviceId { get; set; } = "";
     public string Name { get; set; } = "";
     public DateTimeOffset AddedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    public string DeviceType { get; set; } = "desktop";
 }
 
 public sealed record PeerInfo(
@@ -54,7 +55,8 @@ public sealed record PeerInfo(
     int TcpPort,
     bool IsOnline,
     DateTimeOffset LastSeenUtc,
-    string PublicKey);
+    string PublicKey,
+    string DeviceType = "desktop");
 
 public sealed record SendSource(string SourcePath, string RelativePath, long Size);
 

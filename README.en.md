@@ -11,6 +11,7 @@ A simple app for Windows and Android that transfers files and folders between de
 ## Features
 
 - **Local network discovery** — the app finds other running Ryadom instances on Windows and Android and keeps their online/offline status up to date.
+- **Device icons** — the Windows app distinguishes phones from computers: an Android device gets a smartphone icon, and a Windows device keeps the laptop icon.
 - **Drag-and-drop sending** — drag files or folders into the window or choose them with buttons. Folder nesting is preserved.
 - **Recipient selection** — computer cards with availability indicators; you can send only to a computer that is online.
 - **Receive confirmation** — the recipient sees the sender, file list, and total size, then chooses **Accept** or **Decline**.
@@ -29,7 +30,7 @@ A simple app for Windows and Android that transfers files and folders between de
 
 ## Quick start
 
-1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.2-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.2-android.apk`.
+1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.3-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.3-android.apk`.
 2. Run `Ryadom.exe` on two or more computers on the same local network. No installer extraction is needed: `Ryadom.exe` is self-contained and does not require .NET to be installed.
 3. On first launch Windows may ask for network access. Allow access for **private networks**.
 4. Drag files or folders into the send area, choose the computer that appears, and click **Send**.
@@ -43,7 +44,7 @@ If the computers cannot see each other, run `Allow-Firewall.cmd` from the progra
 
 The APK targets Android 11 and newer (API 30+), architectures `arm64-v8a` and `x86_64`.
 
-1. Download `Ryadom-1.5.2-android.apk` from the release, open it on the phone, and confirm installation (Android may ask to allow installation from this source).
+1. Download `Ryadom-1.5.3-android.apk` from the release, open it on the phone, and confirm installation (Android may ask to allow installation from this source).
 2. Connect the phone and computer to the same Wi-Fi network and launch Ryadom on both. On first launch allow notifications — without them background status and requests are not visible while the app is minimized.
 3. On the phone tap **Choose files** or **Choose folder**, select the computer under **Send to**, and tap **Send**. Confirm the transfer on the computer as usual.
 4. Incoming files on Android are saved to **Downloads / Ryadom** (copies in public Downloads) and can be opened directly from the transfer card. Tap a file name to open it in the Android app assigned to that file type.
@@ -109,7 +110,7 @@ The app queries the public GitHub API (`repos/yaxera/Ryadom-App/releases/latest`
 
 ![Close window prompt](docs/screenshot-tray.png)
 
-A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.2 release is prepared this way. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top.
+A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.3 release is prepared this way. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top.
 
 ![Update installation method chooser](docs/screenshot-update-choice.png)
 
@@ -167,9 +168,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 ```
 
-`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.2-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
+`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.3-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
 
-`build-android.ps1` builds `net9.0-android` and copies the signed APK to `dist\Ryadom-1.5.2-android.apk`. It expects Android SDK at `C:\Android\Sdk` and JDK at `C:\Android\jdk` (override with `-SdkDirectory` and `-JdkDirectory`). The signing key defaults to `%USERPROFILE%\.android\ryadom-release.keystore`, and the password is read from `RYADOM_ANDROID_KEYSTORE_PASSWORD` or from `ryadom-release-password.txt` next to the key. The private key and password are not part of the repository; without them the script builds a debug-signed APK suitable for testing only. Use the same key when installing updates over an existing version.
+`build-android.ps1` builds `net9.0-android` and copies the signed APK to `dist\Ryadom-1.5.3-android.apk`. It expects Android SDK at `C:\Android\Sdk` and JDK at `C:\Android\jdk` (override with `-SdkDirectory` and `-JdkDirectory`). The signing key defaults to `%USERPROFILE%\.android\ryadom-release.keystore`, and the password is read from `RYADOM_ANDROID_KEYSTORE_PASSWORD` or from `ryadom-release-password.txt` next to the key. The private key and password are not part of the repository; without them the script builds a debug-signed APK suitable for testing only. Use the same key when installing updates over an existing version.
 
 On every push to `main` and every pull request, GitHub Actions (`.github/workflows/build.yml`) builds the solution, runs the integration tests, and uploads the portable build as an artifact.
 
@@ -221,6 +222,8 @@ For 1.5.0, we manually checked a fresh-profile first launch in English with the 
 For 1.5.1, the Android version was rebuilt and signed: it adds save-folder selection on accept through the SAF picker and fixes UDP discovery startup on Android. Compilation, signature, and manifest were checked; running on a physical Android device is still unavailable in this environment, so the fixes on a specific phone require user verification.
 
 For 1.5.2, the Android version was rebuilt and signed: the incorrect free-space check against the system partition was removed, the SAF folder is chosen anew on every accepted transfer, and unicast hello probes across the Wi-Fi subnet plus more resilient UDP receiving were added. Core automated tests: 12/12; the APK was checked by signature, manifest, and version. Running on a real Android device is unavailable in this environment, so final verification is on the user's phone.
+
+For 1.5.3, a fallback TCP `discover`/`discover-reply` search and device-type reporting were added; the Windows app now shows a smartphone icon for an Android device. Core automated tests: 12/12; the `discover` TCP reply on the Windows build and the signed APK build were checked locally. Running on a real Android device is still unavailable in this environment.
 
 ## License
 

@@ -285,7 +285,8 @@ public partial class SettingsWindow : Window
 
             var name = string.IsNullOrWhiteSpace(peer.Name) ? "Компьютер" : peer.Name;
             var details = peer.IsOnline ? $"в сети · {peer.IpAddress}" : "не в сети";
-            rows[peer.Id] = new PeerSettingsVm(peer.Id, name, peer.IsOnline, details, trusted.ContainsKey(peer.Id));
+            rows[peer.Id] = new PeerSettingsVm(
+                peer.Id, name, peer.IsOnline, details, trusted.ContainsKey(peer.Id), peer.DeviceType);
         }
 
         foreach (var device in trusted.Values)
@@ -297,7 +298,8 @@ public partial class SettingsWindow : Window
                     device.Name,
                     false,
                     "не в сети · сохранён в доверенных",
-                    true);
+                    true,
+                    device.DeviceType);
             }
         }
 

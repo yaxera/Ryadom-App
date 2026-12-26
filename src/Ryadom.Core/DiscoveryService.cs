@@ -14,6 +14,7 @@ public sealed class DiscoveryService : IDisposable
         public string IpAddress { get; set; } = "";
         public int TcpPort { get; set; }
         public string PublicKey { get; set; } = "";
+        public string DeviceType { get; set; } = "desktop";
         public DateTimeOffset LastSeenUtc { get; set; }
         public bool IsOnline { get; set; }
     }
@@ -38,6 +39,9 @@ public sealed class DiscoveryService : IDisposable
     private bool _disposed;
     private bool _started;
     private int _announceCount;
+    private int _tcpScanRunning;
+    private long _lastTcpScanUtcTicks;
+    private const int TcpDiscoveryPort = 47821;
 
     public event Action<IReadOnlyList<PeerInfo>>? PeersChanged;
 
@@ -150,7 +154,8 @@ public sealed class DiscoveryService : IDisposable
         state.TcpPort,
         state.IsOnline,
         state.LastSeenUtc,
-        state.PublicKey);
+        state.PublicKey,
+        state.DeviceType);
 
     private async Task AnnounceLoopAsync(CancellationToken token)
     {
@@ -209,7 +214,8 @@ public sealed class DiscoveryService : IDisposable
             Id = id,
             Name = name,
             PublicKey = publicKey,
-            TcpPort = tcpPort
+            TcpPort = tcpPort,
+            DeviceType = OperatingSystem.IsAndroid() ? "phone" : "desktop"
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(hello, Wire.Json);
 
@@ -262,6 +268,11 @@ public sealed class DiscoveryService : IDisposable
                         break;
                     }
                 }
+
+                if (ShouldRunTcpFallback(forceSubnetProbes))
+                {
+                    _ = Task.Run(ScanSubnetTcpAsync);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -275,7 +286,12 @@ public sealed class DiscoveryService : IDisposable
 
     private IEnumerable<IPEndPoint> BuildSubnetProbeTargets()
     {
-        var probes = new List<IPEndPoint>();
+        return BuildSubnetProbeAddresses().Select(address => new IPEndPoint(address, _udpPort)).ToList();
+    }
+
+    private List<IPAddress> BuildSubnetProbeAddresses()
+    {
+        var probes = new List<IPAddress>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         try
         {
@@ -333,7 +349,7 @@ public sealed class DiscoveryService : IDisposable
                         var candidate = new IPAddress(new[] { b[0], b[1], b[2], (byte)host });
                         if (seen.Add(candidate.ToString()))
                         {
-                            probes.Add(new IPEndPoint(candidate, _udpPort));
+                            probes.Add(candidate);
                         }
                     }
                 }
@@ -344,6 +360,231 @@ public sealed class DiscoveryService : IDisposable
         }
 
         return probes;
+    }
+
+    private bool ShouldRunTcpFallback(bool force)
+    {
+        if (Interlocked.CompareExchange(ref _tcpScanRunning, 1, 0) != 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            var hasOnline = false;
+            lock (_gate)
+            {
+                hasOnline = _peers.Values.Any(peer => peer.IsOnline);
+            }
+
+            if (hasOnline && !force)
+            {
+                Interlocked.Exchange(ref _tcpScanRunning, 0);
+                return false;
+            }
+
+            var now = DateTimeOffset.UtcNow.UtcDateTime.Ticks;
+            var last = Interlocked.Read(ref _lastTcpScanUtcTicks);
+            if (!force && now - last < TimeSpan.FromSeconds(4).Ticks)
+            {
+                Interlocked.Exchange(ref _tcpScanRunning, 0);
+                return false;
+            }
+
+            Interlocked.Exchange(ref _lastTcpScanUtcTicks, now);
+            return true;
+        }
+        catch
+        {
+            Interlocked.Exchange(ref _tcpScanRunning, 0);
+            throw;
+        }
+    }
+
+    private async Task ScanSubnetTcpAsync()
+    {
+        try
+        {
+            var addresses = BuildSubnetProbeAddresses();
+            if (addresses.Count == 0)
+            {
+                return;
+            }
+
+            using var limit = new SemaphoreSlim(24, 24);
+            var tasks = new List<Task>();
+            foreach (var address in addresses)
+            {
+                if (_cts.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                await limit.WaitAsync(_cts.Token).ConfigureAwait(false);
+                var target = address;
+                tasks.Add(Task.Run(async () =>
+                {
+                    try
+                    {
+                        await ProbeTcpPeerAsync(target, _cts.Token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        limit.Release();
+                    }
+                }));
+            }
+
+            try
+            {
+                await Task.WhenAll(tasks).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _tcpScanRunning, 0);
+        }
+    }
+
+    private async Task ProbeTcpPeerAsync(IPAddress address, CancellationToken token)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(600);
+            using var client = new TcpClient();
+            await client.ConnectAsync(address, TcpDiscoveryPort, timeout.Token).ConfigureAwait(false);
+            using var stream = client.GetStream();
+            await Wire.WriteAsync(stream, new
+            {
+                type = "discover",
+                app = "ryadom",
+                protocol = Wire.Version
+            }, timeout.Token).ConfigureAwait(false);
+
+            using var doc = await Wire.ReadAsync(stream, 64 * 1024, timeout.Token).ConfigureAwait(false);
+            var root = doc.RootElement;
+            if (Wire.MessageType(root) != "discover-reply" ||
+                Wire.OptionalString(root, "app") != "ryadom" ||
+                !root.TryGetProperty("protocol", out var protocolElement) ||
+                !protocolElement.TryGetInt32(out var protocol) ||
+                protocol != Wire.Version)
+            {
+                return;
+            }
+
+            var id = Wire.OptionalString(root, "id");
+            var name = Wire.OptionalString(root, "name");
+            var publicKey = Wire.OptionalString(root, "publicKey");
+            var deviceType = Wire.OptionalString(root, "deviceType") ?? "desktop";
+            if (id is null || name is null || publicKey is null ||
+                !root.TryGetProperty("tcpPort", out var portElement) ||
+                !portElement.TryGetInt32(out var tcpPort) ||
+                tcpPort is <= 0 or > 65535)
+            {
+                return;
+            }
+
+            UpsertDiscoveredPeer(id, name, publicKey, tcpPort, address.ToString(), deviceType);
+        }
+        catch
+        {
+            // Closed ports, timeouts and hosts that are not Ryadom are expected during a sweep.
+        }
+    }
+
+    private void UpsertDiscoveredPeer(
+        string id,
+        string name,
+        string publicKey,
+        int tcpPort,
+        string ipAddress,
+        string deviceType)
+    {
+        if (id.Length != 64 || string.IsNullOrWhiteSpace(publicKey) || publicKey.Length > 4096)
+        {
+            return;
+        }
+
+        string fingerprint;
+        try
+        {
+            fingerprint = IdentityCrypto.Fingerprint(Convert.FromBase64String(publicKey));
+        }
+        catch (FormatException)
+        {
+            return;
+        }
+
+        if (!string.Equals(fingerprint, id, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        string selfId;
+        lock (_gate)
+        {
+            selfId = _selfId;
+        }
+
+        if (string.Equals(id, selfId, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var cleanName = ConfigStore.SanitizeDisplayName(name, "Компьютер");
+        if (cleanName.Length == 0)
+        {
+            cleanName = "Компьютер";
+        }
+
+        var normalizedType = string.Equals(deviceType, "phone", StringComparison.OrdinalIgnoreCase)
+            ? "phone"
+            : "desktop";
+        var normalizedId = id.ToLowerInvariant();
+        var changed = false;
+        var now = DateTimeOffset.UtcNow;
+        lock (_gate)
+        {
+            if (!_peers.TryGetValue(normalizedId, out var peer))
+            {
+                peer = new PeerState { Id = normalizedId };
+                _peers[normalizedId] = peer;
+                changed = true;
+            }
+
+            if (!peer.IsOnline ||
+                peer.Name != cleanName ||
+                peer.IpAddress != ipAddress ||
+                peer.TcpPort != tcpPort ||
+                peer.PublicKey != publicKey ||
+                peer.DeviceType != normalizedType)
+            {
+                changed = true;
+            }
+
+            peer.Name = cleanName;
+            peer.IpAddress = ipAddress;
+            peer.TcpPort = tcpPort;
+            peer.PublicKey = publicKey;
+            peer.DeviceType = normalizedType;
+            peer.LastSeenUtc = now;
+            peer.IsOnline = true;
+        }
+
+        if (changed)
+        {
+            RaisePeersChanged();
+        }
     }
 
     private async Task SendReplyAsync(IPEndPoint endpoint)
@@ -371,7 +612,8 @@ public sealed class DiscoveryService : IDisposable
             Id = id,
             Name = name,
             PublicKey = publicKey,
-            TcpPort = tcpPort
+            TcpPort = tcpPort,
+            DeviceType = OperatingSystem.IsAndroid() ? "phone" : "desktop"
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(hello, Wire.Json);
 
@@ -619,6 +861,9 @@ public sealed class DiscoveryService : IDisposable
                 name = "Компьютер";
             }
 
+            var deviceType = string.Equals(hello.DeviceType, "phone", StringComparison.OrdinalIgnoreCase)
+                ? "phone"
+                : "desktop";
             var changed = false;
             var now = DateTimeOffset.UtcNow;
             lock (_gate)
@@ -634,7 +879,8 @@ public sealed class DiscoveryService : IDisposable
                     peer.Name != name ||
                     peer.IpAddress != remote.Address.ToString() ||
                     peer.TcpPort != hello.TcpPort ||
-                    peer.PublicKey != hello.PublicKey)
+                    peer.PublicKey != hello.PublicKey ||
+                    peer.DeviceType != deviceType)
                 {
                     changed = true;
                 }
@@ -643,6 +889,7 @@ public sealed class DiscoveryService : IDisposable
                 peer.IpAddress = remote.Address.ToString();
                 peer.TcpPort = hello.TcpPort;
                 peer.PublicKey = hello.PublicKey;
+                peer.DeviceType = deviceType;
                 peer.LastSeenUtc = now;
                 peer.IsOnline = true;
 

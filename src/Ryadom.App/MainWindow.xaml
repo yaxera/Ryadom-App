@@ -321,7 +321,7 @@
                                                 </Grid.ColumnDefinitions>
                                                 <Border x:Name="MonitorBack" Width="38" Height="38" CornerRadius="12"
                                                         Background="{StaticResource AccentSoftBrush}" VerticalAlignment="Center">
-                                                    <TextBlock x:Name="MonitorIcon" Text="&#xE7F8;"
+                                                    <TextBlock x:Name="MonitorIcon" Text="{Binding IconGlyph}"
                                                                FontFamily="{StaticResource IconFont}" FontSize="18"
                                                                Foreground="{StaticResource AccentBrush}"
                                                                HorizontalAlignment="Center" VerticalAlignment="Center" />

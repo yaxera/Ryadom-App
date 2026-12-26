@@ -9,6 +9,7 @@ public sealed class PeerVm : INotifyPropertyChanged
 {
     private string _name = "";
     private string _ipAddress = "";
+    private string _deviceType = "desktop";
     private bool _isOnline;
 
     public PeerVm(string id)
@@ -66,6 +67,8 @@ public sealed class PeerVm : INotifyPropertyChanged
 
     public string PresenceText => IsOnline ? $"в сети · {IpAddress}" : "не в сети";
     public string ToolTipText => IsOnline ? $"{Name}\n{IpAddress} · в сети" : $"{Name}\nне в сети";
+    public bool IsPhone => string.Equals(_deviceType, "phone", StringComparison.OrdinalIgnoreCase);
+    public string IconGlyph => IsPhone ? "\uE8EA" : "\uE7F8";
 
     public void Update(PeerInfo peer)
     {
@@ -73,6 +76,15 @@ public sealed class PeerVm : INotifyPropertyChanged
         IpAddress = peer.IpAddress;
         LastSeenUtc = peer.LastSeenUtc;
         IsOnline = peer.IsOnline;
+        var deviceType = string.Equals(peer.DeviceType, "phone", StringComparison.OrdinalIgnoreCase)
+            ? "phone"
+            : "desktop";
+        if (_deviceType != deviceType)
+        {
+            _deviceType = deviceType;
+            OnPropertyChanged(nameof(IsPhone));
+            OnPropertyChanged(nameof(IconGlyph));
+        }
     }
 
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>
@@ -97,12 +109,19 @@ public sealed class PeerSettingsVm : INotifyPropertyChanged
 {
     private bool _isTrusted;
 
-    public PeerSettingsVm(string id, string name, bool isOnline, string details, bool isTrusted)
+    public PeerSettingsVm(
+        string id,
+        string name,
+        bool isOnline,
+        string details,
+        bool isTrusted,
+        string deviceType = "desktop")
     {
         Id = id;
         Name = name;
         IsOnline = isOnline;
         Details = details;
+        DeviceType = deviceType;
         _isTrusted = isTrusted;
     }
 
@@ -110,7 +129,10 @@ public sealed class PeerSettingsVm : INotifyPropertyChanged
     public string Name { get; }
     public bool IsOnline { get; }
     public string Details { get; }
-    public string IconGlyph => "\uE7F8";
+    public string DeviceType { get; }
+    public string IconGlyph => string.Equals(DeviceType, "phone", StringComparison.OrdinalIgnoreCase)
+        ? "\uE8EA"
+        : "\uE7F8";
 
     public bool IsTrusted
     {
