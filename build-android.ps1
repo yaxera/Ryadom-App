@@ -29,7 +29,7 @@ $env:ANDROID_HOME = $SdkDirectory
 $version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.ApplicationDisplayVersion |
     Select-Object -First 1
 if ([string]::IsNullOrWhiteSpace($version)) {
-    $version = "1.5.3"
+    $version = "1.5.4"
 }
 
 $signing = $false

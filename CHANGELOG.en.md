@@ -4,6 +4,12 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.4] — 2026-12-26
+
+### Changed
+
+- Minor fixes.
+
 ## [1.5.3] — 2026-12-26
 
 ### Added

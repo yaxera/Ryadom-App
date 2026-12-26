@@ -232,7 +232,7 @@ internal static class SettingsDialog
         AddSectionTitle(ctx, content, "Обновления");
         var updateCard = Ui.Card(ctx, Ui.Quiet, 15, 12);
         content.AddView(updateCard, SectionParams(ctx));
-        updateCard.AddView(Ui.Text(ctx, "Установлена версия 1.5.3", 13.5f, Ui.Ink, bold: true));
+        updateCard.AddView(Ui.Text(ctx, "Установлена версия 1.5.4", 13.5f, Ui.Ink, bold: true));
         var updateHint = Ui.Text(ctx,
             "Android устанавливает новую версию только после вашего подтверждения. Приложение проверит GitHub и предложит открыть релиз с APK.",
             11.5f, Ui.Muted);

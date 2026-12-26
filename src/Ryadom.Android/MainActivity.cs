@@ -192,7 +192,7 @@ public sealed class MainActivity : Activity
             FillViewport = false
         };
         _root.AddView(_scroll, new LinearLayout.LayoutParams(
-            0, 0, 1f));
+            ViewGroup.LayoutParams.MatchParent, 0, 1f));
 
         _content = Ui.Column(this);
         var horizontal = Ui.Dp(this, 16);
@@ -270,7 +270,7 @@ public sealed class MainActivity : Activity
         };
         peersHeader.AddView(_peersCountBadge, peersBadgeParams);
         peersHeader.AddView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        _refreshButton = Ui.LinkButton(this, "Обновить");
+        _refreshButton = Ui.Button(this, "Найти устройства", Ui.AccentSoft, Ui.Accent, 12.5f, 12, 8);
         _refreshButton.ContentDescription = "Найти устройства в локальной сети";
         _refreshButton.Click += (_, _) =>
         {

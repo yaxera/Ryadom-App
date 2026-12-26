@@ -7,8 +7,8 @@
     <ApplicationId>org.yaxera.ryadom</ApplicationId>
     <ApplicationTitle>Рядом</ApplicationTitle>
     <ApplicationIcon>..\..\assets\Ryadom.ico</ApplicationIcon>
-    <ApplicationVersion>10503</ApplicationVersion>
-    <ApplicationDisplayVersion>1.5.3</ApplicationDisplayVersion>
+    <ApplicationVersion>10504</ApplicationVersion>
+    <ApplicationDisplayVersion>1.5.4</ApplicationDisplayVersion>
     <SupportedOSPlatformVersion>30.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

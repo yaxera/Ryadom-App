@@ -70,6 +70,16 @@ Windows-приложение отвечает `discover-reply` (id, имя, пу
 передаёт `deviceType: "phone"`, Windows — `"desktop"`: десктопная версия
 показывает для телефона значок смартфона вместо ноутбука.
 
+## Главный экран
+
+- `ScrollView` с содержимым главного экрана теперь получает ширину
+  `MatchParent` (раньше ей ошибочно передавалась ширина `0` с весом `1`, из-за
+  чего средняя часть экрана оставалась пустой, видны были только верхняя шапка
+  и нижняя строка отправки).
+- В заголовке получателей добавлена кнопка **«Найти устройства»**: она
+  отправляет внеочередное обнаружение (UDP-маячки, одноадресные запросы и
+  запасной TCP-поиск).
+
 ## Сборка
 
 Требуются .NET SDK 9 с workload `android`, JDK 17 и Android SDK 35
@@ -81,7 +91,7 @@ dotnet workload install android
 dotnet build .\src\Ryadom.Android\Ryadom.Android.csproj -c Release `
   -p:AndroidSdkDirectory=C:\Android\Sdk -p:JavaSdkDirectory=C:\Android\jdk
 
-# Сборка + копирование подписанного APK в dist\Ryadom-1.5.3-android.apk
+# Сборка + копирование подписанного APK в dist\Ryadom-1.5.4-android.apk
 powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 ```
 
