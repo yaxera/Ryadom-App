@@ -159,6 +159,78 @@
                     <TextBlock x:Name="TrustErrorText" FontSize="12" Foreground="{StaticResource DangerBrush}"
                                Margin="2,6,0,0" Visibility="Collapsed" TextWrapping="Wrap" />
 
+                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
+
+                    <!-- Updates -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Обновления" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock x:Name="InstalledVersionText" Grid.Column="1" Text="Установлена версия 1.1.0"
+                                   FontSize="11.5" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                    </Grid>
+                    <TextBlock Text="Приложение проверяет релизы Ryadom-App на GitHub при запуске. Если появится новая версия, в главном окне появится кнопка «Обновить»."
+                               FontSize="12.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                               Margin="0,4,0,0" />
+                    <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
+                            Margin="0,10,0,0">
+                        <StackPanel>
+                            <RadioButton x:Name="ManualUpdateRadio" Style="{StaticResource RadioOptionStyle}"
+                                         GroupName="UpdateMode" Content="Вручную — открывать релиз на GitHub"
+                                         Checked="UpdateMode_Changed" />
+                            <TextBlock Text="Кнопка «Обновить» откроет страницу последнего релиза в браузере. Скачайте новую версию и замените файл вручную."
+                                       FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                       Margin="33,4,0,0" />
+                            <RadioButton x:Name="AutomaticUpdateRadio" Style="{StaticResource RadioOptionStyle}"
+                                         GroupName="UpdateMode" Content="Автоматически — скачивать и устанавливать"
+                                         Checked="UpdateMode_Changed" Margin="0,12,0,0" />
+                            <TextBlock Text="Новая версия загрузится в фоне и проверится по SHA-256. Приложение перезапустится, когда не будет активных передач и выбранных файлов."
+                                       FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                       Margin="33,4,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <Grid Margin="0,9,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="UpdateStatusText" Text="Проверим обновления при запуске…"
+                                   FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                   VerticalAlignment="Center" Margin="2,0,10,0" />
+                        <Button x:Name="CheckUpdatesButton" Grid.Column="1" Style="{StaticResource GhostButton}"
+                                Content="Проверить обновления" Click="CheckUpdatesButton_Click"
+                                Padding="9,5" FontSize="12.5" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
+
+                    <!-- Closing behavior -->
+                    <TextBlock Text="Поведение при закрытии" FontSize="15" FontWeight="SemiBold" />
+                    <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
+                            Margin="0,10,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="Сворачивать в трей при нажатии на крестик" FontSize="13.5"
+                                           FontWeight="SemiBold" />
+                                <TextBlock Text="Приложение останется в трее и продолжит принимать файлы. Полностью выйти можно через меню значка «Рядом»."
+                                           FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                           Margin="0,3,0,0" />
+                            </StackPanel>
+                            <CheckBox x:Name="TrayAlwaysCheck" Grid.Column="1" Style="{StaticResource SwitchCheckBox}"
+                                      Checked="TrayAlways_Changed" Unchecked="TrayAlways_Changed"
+                                      VerticalAlignment="Center"
+                                      ToolTip="Всегда сворачивать в трей при нажатии на крестик" />
+                        </Grid>
+                    </Border>
+                    <TextBlock x:Name="TrayErrorText" FontSize="12" Foreground="{StaticResource DangerBrush}"
+                               Margin="2,6,0,0" Visibility="Collapsed" TextWrapping="Wrap" />
+
                     <Border Background="{StaticResource AccentSoftBrush}" CornerRadius="15" Padding="14,12"
                             Margin="0,10,0,4">
                         <Grid>

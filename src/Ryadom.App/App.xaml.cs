@@ -9,10 +9,20 @@ public partial class App : Application
 {
     private Mutex? _instanceMutex;
     private TransferCoordinator? _coordinator;
+    private UpdateManager? _updateManager;
+    private EventWaitHandle? _showEvent;
+    private EventWaitHandle? _exitEvent;
+    private Thread? _showThread;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (UpdateApplier.TryRun(e.Args, out var updateExitCode))
+        {
+            Shutdown(updateExitCode);
+            return;
+        }
+
         try
         {
             var options = StartupOptions.Parse(e.Args);
@@ -23,20 +33,27 @@ public partial class App : Application
             _instanceMutex = new Mutex(true, $"Local\\Ryadom-{hash}", out var isNewInstance);
             if (!isNewInstance)
             {
-                MessageBox.Show(
-                    "«Рядом» уже запущен на этом компьютере. Откройте его окно на панели задач.",
-                    "Рядом",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
+                if (!SignalExistingInstance(hash))
+                {
+                    MessageBox.Show(
+                        "«Рядом» уже запущен на этом компьютере. Откройте его окно через значок в трее.",
+                        "Рядом",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Information);
+                }
+
                 Shutdown(0);
                 return;
             }
 
             _coordinator = new TransferCoordinator(new ConfigStore(profile), options.ToCoordinatorOptions());
             _coordinator.Start();
-            var window = new MainWindow(_coordinator);
+            _updateManager = new UpdateManager(_coordinator, profile);
+            var window = new MainWindow(_coordinator, _updateManager);
             MainWindow = window;
             window.Show();
+            _updateManager.Start();
+            StartShowRequestListener(hash);
         }
         catch (Exception ex)
         {
@@ -51,8 +68,88 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try
+        {
+            _exitEvent?.Set();
+            _showThread?.Join(500);
+        }
+        catch
+        {
+        }
+
+        _showEvent?.Dispose();
+        _exitEvent?.Dispose();
+        _updateManager?.Dispose();
         _coordinator?.Dispose();
         _instanceMutex?.Dispose();
         base.OnExit(e);
+    }
+
+    private static string ShowEventName(string profileHash) => $"Local\\Ryadom-show-{profileHash}";
+    private static string ExitEventName(string profileHash) => $"Local\\Ryadom-exit-{profileHash}";
+
+    private static bool SignalExistingInstance(string profileHash)
+    {
+        for (var attempt = 0; attempt < 15; attempt++)
+        {
+            try
+            {
+                using var handle = EventWaitHandle.OpenExisting(ShowEventName(profileHash));
+                handle.Set();
+                return true;
+            }
+            catch (WaitHandleCannotBeOpenedException)
+            {
+                Thread.Sleep(100);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    private void StartShowRequestListener(string profileHash)
+    {
+        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName(profileHash));
+        _exitEvent = new EventWaitHandle(false, EventResetMode.ManualReset, ExitEventName(profileHash));
+        _showThread = new Thread(() =>
+        {
+            var handles = new WaitHandle[] { _showEvent, _exitEvent };
+            while (true)
+            {
+                int index;
+                try
+                {
+                    index = WaitHandle.WaitAny(handles);
+                }
+                catch
+                {
+                    break;
+                }
+
+                if (index == 0)
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (MainWindow is MainWindow window)
+                        {
+                            window.RevealFromTray();
+                        }
+                    }));
+                }
+                else
+                {
+                    break;
+                }
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "Ryadom show-window listener"
+        };
+        _showThread.Start();
     }
 }

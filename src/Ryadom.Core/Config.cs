@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Ryadom.Core;
 
@@ -16,6 +17,8 @@ public sealed class AppConfig
     public int TcpPort { get; set; } = 47821;
     public int UdpPort { get; set; } = 47820;
     public List<TrustedDevice> TrustedDevices { get; set; } = new();
+    public UpdateInstallMode UpdateMode { get; set; } = UpdateInstallMode.Manual;
+    public bool AlwaysMinimizeToTray { get; set; }
 }
 
 public sealed class CoordinatorOptions
@@ -35,7 +38,8 @@ public sealed class ConfigStore
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
         WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
 
     public string ConfigDirectory { get; }
@@ -112,6 +116,12 @@ public sealed class ConfigStore
             .GroupBy(d => d.DeviceId, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
             .ToList();
+
+        if (!Enum.IsDefined(typeof(UpdateInstallMode), config.UpdateMode))
+        {
+            config.UpdateMode = UpdateInstallMode.Manual;
+            changed = true;
+        }
 
         if (changed || !File.Exists(ConfigPath))
         {

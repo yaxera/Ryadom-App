@@ -6,6 +6,12 @@ public enum TransferDirection
     Incoming
 }
 
+public enum UpdateInstallMode
+{
+    Manual,
+    Automatic
+}
+
 public enum TransferStatus
 {
     Waiting,

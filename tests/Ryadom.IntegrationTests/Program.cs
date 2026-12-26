@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -31,6 +32,10 @@ internal static class Program
             await RunAsync("Защита от path traversal и подмены ключа", () => TestMaliciousOffers(testRoot));
             await RunAsync("Обнаружение повреждения данных", () => TestIntegrityFailure(testRoot));
             await RunAsync("Отмена приёма получателем", () => TestReceiverCancel(testRoot));
+            await RunAsync("Настройки обновлений и трея сохраняются", () => TestUpdatePreferences(testRoot));
+            await RunAsync("Проверка релиза GitHub и сравнение версий", () => TestUpdateCheck(testRoot));
+            await RunAsync("Загрузка обновления с проверкой SHA-256", () => TestUpdateDownload(testRoot));
+            await RunAsync("Замена EXE обновления", () => TestUpdateInstaller(testRoot));
         }
         finally
         {
@@ -118,6 +123,247 @@ internal static class Program
 
         var cleaned = ConfigStore.SanitizeDisplayName("  Мой\u0001   ПК  ", "fallback");
         Equal("Мой ПК", cleaned, "очистка имени");
+        Equal(UpdateInstallMode.Manual, first.UpdateMode, "режим обновлений по умолчанию — ручной");
+        Assert(!first.AlwaysMinimizeToTray, "сворачивание в трей по умолчанию выключено");
+        return Task.CompletedTask;
+    }
+
+    private static Task TestUpdatePreferences(string root)
+    {
+        var dir = Path.Combine(root, "preferences");
+        var store = new ConfigStore(dir);
+        var coordinator = new TransferCoordinator(store);
+        try
+        {
+            coordinator.SetUpdateMode(UpdateInstallMode.Automatic);
+            coordinator.SetAlwaysMinimizeToTray(true);
+            var json = File.ReadAllText(store.ConfigPath, Encoding.UTF8);
+            Assert(json.Contains("\"updateMode\": \"automatic\"", StringComparison.Ordinal), "режим обновлений сохраняется строкой в JSON");
+            Assert(json.Contains("\"alwaysMinimizeToTray\": true", StringComparison.Ordinal), "настройка трея сохраняется в JSON");
+        }
+        finally
+        {
+            coordinator.Dispose();
+        }
+
+        var reloaded = new TransferCoordinator(new ConfigStore(dir));
+        try
+        {
+            Equal(UpdateInstallMode.Automatic, reloaded.UpdateMode, "режим обновлений восстанавливается после перезапуска");
+            Assert(reloaded.AlwaysMinimizeToTray, "настройка трея восстанавливается после перезапуска");
+            reloaded.SetAlwaysMinimizeToTray(false);
+            Assert(!new ConfigStore(dir).LoadOrCreate().AlwaysMinimizeToTray, "настройка трея выключается и сохраняется");
+        }
+        finally
+        {
+            reloaded.Dispose();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private sealed class StubHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _responder;
+
+        public StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
+        {
+            _responder = responder;
+        }
+
+        public List<Uri> Requests { get; } = new();
+        public List<string?> UserAgents { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request.RequestUri!);
+            UserAgents.Add(request.Headers.UserAgent.ToString());
+            return Task.FromResult(_responder(request));
+        }
+    }
+
+    private static HttpResponseMessage JsonResponse(string json, HttpStatusCode status = HttpStatusCode.OK) =>
+        new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    private static string ReleaseJson(
+        string tag,
+        bool prerelease = false,
+        string exeUrl = "https://api.test/files/Ryadom.exe",
+        string? exeDigest = null,
+        string sumsUrl = "https://api.test/files/SHA256SUMS.txt",
+        long exeSize = 128)
+    {
+        var digestProperty = exeDigest is null ? "" : $",\"digest\":\"sha256:{exeDigest}\"";
+        return $$"""
+            {
+              "tag_name": "{{tag}}",
+              "name": "Рядом {{tag.TrimStart('v')}}",
+              "html_url": "https://github.com/yaxera/Ryadom-App/releases/tag/{{tag}}",
+              "body": "Описание релиза",
+              "draft": false,
+              "prerelease": {{prerelease.ToString().ToLowerInvariant()}},
+              "assets": [
+                {"name":"Ryadom.exe","browser_download_url":"{{exeUrl}}","size":{{exeSize}}{{digestProperty}}},
+                {"name":"SHA256SUMS.txt","browser_download_url":"{{sumsUrl}}","size":90}
+              ]
+            }
+            """;
+    }
+
+    private static async Task TestUpdateCheck(string root)
+    {
+        Equal("2.1.0", UpdateService.ParseVersion("v2.1.0")?.ToString(3), "разбор тега v2.1.0");
+        Equal("1.2.3", UpdateService.ParseVersion("1.2.3-beta.1")?.ToString(3), "разбор тега с суффиксом");
+        Assert(UpdateService.ParseVersion("not-a-version") is null, "некорректный тег не разбирается");
+        Assert(UpdateService.CompareVersions(new Version(2, 0, 0), new Version(1, 9, 9)) > 0, "сравнение версий");
+
+        var release = ReleaseJson("v2.1.0");
+        var handler = new StubHttpMessageHandler(_ => JsonResponse(release));
+        using var http = new HttpClient(handler);
+        var service = new UpdateService(http, new Version(1, 1, 0), new Uri("https://api.test/"));
+        var found = await service.CheckLatestAsync();
+        Assert(found is not null, "новый релиз должен быть найден");
+        Equal("2.1.0", found!.DisplayVersion, "версия релиза");
+        Equal("https://github.com/yaxera/Ryadom-App/releases/tag/v2.1.0", found.HtmlUrl, "ссылка на релиз");
+        Equal(1, found.Assets.Count(a => a.Name == "Ryadom.exe"), "ассет Ryadom.exe в релизе");
+        Assert(handler.Requests[0].AbsoluteUri == "https://api.test/repos/yaxera/Ryadom-App/releases/latest", "запрос к releases/latest");
+        Assert(handler.UserAgents[0]!.StartsWith("Ryadom-App/1.1.0", StringComparison.Ordinal), "User-Agent содержит версию приложения");
+
+        var currentHandler = new StubHttpMessageHandler(_ => JsonResponse(release));
+        using var currentHttp = new HttpClient(currentHandler);
+        var currentService = new UpdateService(currentHttp, new Version(2, 1, 0), new Uri("https://api.test/"));
+        Assert(await currentService.CheckLatestAsync() is null, "та же версия не считается обновлением");
+        var newerService = new UpdateService(currentHttp, new Version(2, 2, 0), new Uri("https://api.test/"));
+        Assert(await newerService.CheckLatestAsync() is null, "более старая версия в релизе не откатывает приложение");
+
+        var preHandler = new StubHttpMessageHandler(_ => JsonResponse(ReleaseJson("v3.0.0", prerelease: true)));
+        using var preHttp = new HttpClient(preHandler);
+        Assert(await new UpdateService(preHttp, new Version(1, 1, 0), new Uri("https://api.test/")).CheckLatestAsync() is null, "pre-release не предлагается как обновление");
+
+        var notFoundHandler = new StubHttpMessageHandler(_ => JsonResponse("{\"message\":\"Not Found\"}", HttpStatusCode.NotFound));
+        using var notFoundHttp = new HttpClient(notFoundHandler);
+        try
+        {
+            await new UpdateService(notFoundHttp, new Version(1, 1, 0), new Uri("https://api.test/")).CheckLatestAsync();
+            throw new Exception("ожидалась ошибка 404");
+        }
+        catch (UpdateCheckException ex)
+        {
+            Assert(ex.Message.Contains("не найдены", StringComparison.OrdinalIgnoreCase), "ошибка 404 объясняет причину");
+        }
+    }
+
+    private sealed class InlineProgress<T> : IProgress<T>
+    {
+        private readonly Action<T> _report;
+        public InlineProgress(Action<T> report) => _report = report;
+        public void Report(T value) => _report(value);
+    }
+
+    private static async Task TestUpdateDownload(string root)
+    {
+        var payload = new byte[350_000];
+        new Random(77).NextBytes(payload);
+        var hash = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+        var sums = $"{hash}  Ryadom.exe\n{new string('0', 64)}  Ryadom-1.0-win-x64.zip\n";
+
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/Ryadom.exe", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
+            }
+
+            if (path.EndsWith("/SHA256SUMS.txt", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(sums, Encoding.UTF8) };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        using var http = new HttpClient(handler);
+        var service = new UpdateService(http, new Version(1, 1, 0), new Uri("https://api.test/"));
+        var release = new UpdateRelease(
+            new Version(2, 1, 0),
+            "v2.1.0",
+            "Рядом 2.1.0",
+            "https://github.com/yaxera/Ryadom-App/releases/tag/v2.1.0",
+            "",
+            new[]
+            {
+                new UpdateAssetInfo("Ryadom.exe", "https://api.test/files/Ryadom.exe", payload.Length, null),
+                new UpdateAssetInfo("SHA256SUMS.txt", "https://api.test/files/SHA256SUMS.txt", sums.Length, null)
+            });
+
+        var destination = Path.Combine(root, "update-download");
+        var progress = new List<UpdateDownloadProgress>();
+        var path = await service.DownloadVerifiedExecutableAsync(release, destination, new InlineProgress<UpdateDownloadProgress>(progress.Add));
+        Assert(File.Exists(path), "проверенный EXE сохранён");
+        Assert(path.EndsWith("Ryadom-2.1.0.exe", StringComparison.OrdinalIgnoreCase), "имя файла содержит версию");
+        Assert(File.ReadAllBytes(path).SequenceEqual(payload), "содержимое загруженного EXE совпадает");
+        Assert(!File.Exists(path + ".download"), "временный .download удалён после успеха");
+        Assert(progress.Count >= 2 && progress[0].BytesReceived == 0 && progress[^1].Percent == 100, "прогресс загрузки передан");
+        Assert(handler.Requests.Any(u => u.AbsoluteUri.EndsWith("SHA256SUMS.txt")), "контрольная сумма взята из SHA256SUMS.txt");
+
+        // Совпадение размера с asset.Size и SHA-256 из digest (без файла сумм).
+        var digestRelease = release with
+        {
+            Assets = new[]
+            {
+                new UpdateAssetInfo("Ryadom.exe", "https://api.test/files/Ryadom.exe", payload.Length, "sha256:" + hash)
+            }
+        };
+        var digestDir = Path.Combine(root, "update-digest");
+        var digestPath = await service.DownloadVerifiedExecutableAsync(digestRelease, digestDir);
+        Assert(File.ReadAllBytes(digestPath).SequenceEqual(payload), "загрузка с digest из GitHub API работает");
+
+        // Подменённая контрольная сумма — файл не должен появиться.
+        var badHash = new string('a', 64);
+        var badSums = $"{badHash}  Ryadom.exe\n";
+        var badHandler = new StubHttpMessageHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/Ryadom.exe", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(badSums, Encoding.UTF8) };
+        });
+        using var badHttp = new HttpClient(badHandler);
+        var badService = new UpdateService(badHttp, new Version(1, 1, 0), new Uri("https://api.test/"));
+        var badDir = Path.Combine(root, "update-bad");
+        try
+        {
+            await badService.DownloadVerifiedExecutableAsync(release, badDir);
+            throw new Exception("ожидалась ошибка SHA-256");
+        }
+        catch (InvalidDataException ex)
+        {
+            Assert(ex.Message.Contains("сумма", StringComparison.OrdinalIgnoreCase), "ошибка объясняет несовпадение SHA-256");
+        }
+
+        Assert(!File.Exists(Path.Combine(badDir, "Ryadom-2.1.0.exe")), "EXE с неверной SHA-256 не сохранён");
+        Assert(!File.Exists(Path.Combine(badDir, "Ryadom-2.1.0.exe.download")), "временный файл удалён после ошибки SHA-256");
+    }
+
+    private static Task TestUpdateInstaller(string root)
+    {
+        var appDir = Path.Combine(root, "installer", "app");
+        var updatesDir = Path.Combine(root, "installer", "updates");
+        Directory.CreateDirectory(appDir);
+        Directory.CreateDirectory(updatesDir);
+        var target = Path.Combine(appDir, "Ryadom.exe");
+        var downloaded = Path.Combine(updatesDir, "Ryadom-2.1.0.exe");
+        File.WriteAllText(target, "old version");
+        File.WriteAllText(downloaded, "new version with real payload");
+        Assert(UpdateInstaller.CanWriteToDirectory(appDir), "папка приложения доступна для записи");
+
+        UpdateInstaller.ReplaceExecutable(downloaded, target);
+        Equal("new version with real payload", File.ReadAllText(target), "исполняемый файл заменён новой версией");
+        Assert(File.Exists(downloaded), "скачанный файл остаётся до запуска новой версии");
+        Assert(!Directory.EnumerateFiles(appDir).Any(f => f.EndsWith(".new", StringComparison.Ordinal)), "временных файлов замены не осталось");
+        Assert(!UpdateInstaller.CanWriteToDirectory(target), "файл не может быть каталогом для записи");
         return Task.CompletedTask;
     }
 

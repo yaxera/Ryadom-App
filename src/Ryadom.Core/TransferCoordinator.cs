@@ -88,6 +88,8 @@ public sealed class TransferCoordinator : IDisposable
     public string DeviceId => _config.DeviceId;
     public string DisplayName { get { lock (_sync) { return _config.DisplayName; } } }
     public string ReceiveFolder { get { lock (_sync) { return _config.ReceiveFolder; } } }
+    public UpdateInstallMode UpdateMode { get { lock (_sync) { return _config.UpdateMode; } } }
+    public bool AlwaysMinimizeToTray { get { lock (_sync) { return _config.AlwaysMinimizeToTray; } } }
     public int TcpPort { get { lock (_sync) { return _tcpPort; } } }
     public int UdpPort { get { lock (_sync) { return _udpPort; } } }
     public string LocalIpAddress => _localIpAddress;
@@ -209,6 +211,60 @@ public sealed class TransferCoordinator : IDisposable
     }
 
     public void AnnounceNow() => _discovery?.AnnounceNow();
+
+    public void SetUpdateMode(UpdateInstallMode mode)
+    {
+        if (!Enum.IsDefined(typeof(UpdateInstallMode), mode))
+        {
+            throw new ArgumentOutOfRangeException(nameof(mode));
+        }
+
+        lock (_sync)
+        {
+            if (_config.UpdateMode == mode)
+            {
+                return;
+            }
+
+            var previous = _config.UpdateMode;
+            _config.UpdateMode = mode;
+            try
+            {
+                _store.Save(_config);
+            }
+            catch
+            {
+                _config.UpdateMode = previous;
+                throw;
+            }
+        }
+
+        RaiseConfigChanged();
+    }
+
+    public void SetAlwaysMinimizeToTray(bool always)
+    {
+        lock (_sync)
+        {
+            if (_config.AlwaysMinimizeToTray == always)
+            {
+                return;
+            }
+
+            _config.AlwaysMinimizeToTray = always;
+            try
+            {
+                _store.Save(_config);
+            }
+            catch
+            {
+                _config.AlwaysMinimizeToTray = !always;
+                throw;
+            }
+        }
+
+        RaiseConfigChanged();
+    }
 
     public void SetTrusted(string peerId, string peerName, bool trusted)
     {

@@ -12,6 +12,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Ryadom.Core;
+using Ryadom.Tray;
 
 namespace Ryadom.App;
 
@@ -72,6 +73,8 @@ public partial class MainWindow : Window
     }
 
     private readonly TransferCoordinator _coordinator;
+    private readonly UpdateManager _updateManager;
+    private readonly TrayIconHost _tray;
     private readonly ObservableCollection<PeerVm> _peers = new();
     private readonly ObservableCollection<TransferVm> _transfers = new();
     private readonly ObservableCollection<StagedItemVm> _staged = new();
@@ -85,11 +88,17 @@ public partial class MainWindow : Window
     private string? _selectedPeerId;
     private CancellationTokenSource? _noticeCts;
     private HwndSource? _windowSource;
+    private bool _allowRealClose;
+    private bool _closePromptOpen;
+    private bool _trayBalloonShown;
+    private bool _autoApplyPending;
 
-    public MainWindow(TransferCoordinator coordinator)
+    public MainWindow(TransferCoordinator coordinator, UpdateManager updateManager)
     {
         _coordinator = coordinator;
+        _updateManager = updateManager;
         InitializeComponent();
+        IsVisibleChanged += MainWindow_IsVisibleChanged;
 
         StagedList.ItemsSource = _staged;
         RecipientsList.ItemsSource = _peers;
@@ -99,10 +108,17 @@ public partial class MainWindow : Window
         _coordinator.TransfersChanged += Coordinator_TransfersChanged;
         _coordinator.OfferReceived += Coordinator_OfferReceived;
         _coordinator.ConfigChanged += Coordinator_ConfigChanged;
+        _updateManager.StateChanged += UpdateManager_StateChanged;
+        Application.Current.SessionEnding += App_SessionEnding;
+
+        _tray = new TrayIconHost("Рядом — файлы по локальной сети");
+        _tray.OpenRequested += Tray_OpenRequested;
+        _tray.ExitRequested += Tray_ExitRequested;
 
         RefreshConfigUi();
         ApplyPeers(_coordinator.GetPeers());
         UpdateTransfersChrome();
+        RefreshUpdateUi();
     }
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -111,12 +127,174 @@ public partial class MainWindow : Window
         ApplyPeers(_coordinator.GetPeers());
         UpdateStagingUi();
         UpdateTransfersChrome();
+        RefreshUpdateUi();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (_allowRealClose)
+        {
+            base.OnClosing(e);
+            return;
+        }
+
+        // The close button asks what to do (unless the user chose to always minimize).
+        e.Cancel = true;
+        if (_isClosing || _closePromptOpen)
+        {
+            return;
+        }
+
+        if (_coordinator.AlwaysMinimizeToTray)
+        {
+            HideToTray();
+            return;
+        }
+
+        ShowCloseToTrayPrompt();
+    }
+
+    private void ShowCloseToTrayPrompt()
+    {
+        if (_closePromptOpen || _isClosing)
+        {
+            return;
+        }
+
+        _closePromptOpen = true;
+        try
+        {
+            var dialog = new CloseToTrayWindow(_coordinator.AlwaysMinimizeToTray) { Owner = this };
+            dialog.ShowDialog();
+            if (dialog.Cancelled)
+            {
+                return;
+            }
+
+            try
+            {
+                _coordinator.SetAlwaysMinimizeToTray(dialog.AlwaysMinimizeToTray);
+            }
+            catch (Exception ex)
+            {
+                ShowNotice("Не удалось сохранить настройку трея: " + ex.Message, NoticeKind.Warning, 6);
+            }
+
+            if (dialog.KeepInTray)
+            {
+                HideToTray();
+            }
+            else if (dialog.ExitApplication)
+            {
+                _allowRealClose = true;
+                Close();
+            }
+        }
+        finally
+        {
+            _closePromptOpen = false;
+        }
+    }
+
+    private void HideToTray()
+    {
+        if (!IsVisible)
+        {
+            return;
+        }
+
+        Hide();
+        if (!_trayBalloonShown)
+        {
+            _trayBalloonShown = true;
+            _tray.ShowBalloon(
+                "Рядом",
+                "Приложение свёрнуто в трей и продолжает принимать файлы. Кликните по значку, чтобы открыть окно.");
+        }
+    }
+
+    private void ShowFromTray()
+    {
+        if (_isClosing)
+        {
+            return;
+        }
+
+        if (!IsVisible)
+        {
+            Show();
+        }
+
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        ShowInTaskbar = true;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+        RefreshUpdateUi();
+        ScheduleAutomaticUpdateIfPossible();
+    }
+
+    internal void RevealFromTray() => ShowFromTray();
+
+    private void ExitFromTray()
+    {
+        _allowRealClose = true;
+        Close();
+    }
+
+    private void Tray_OpenRequested()
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(ShowFromTray));
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private void Tray_ExitRequested()
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(new Action(ExitFromTray));
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private void App_SessionEnding(object sender, SessionEndingCancelEventArgs e)
+    {
+        _allowRealClose = true;
+    }
+
+    private void MainWindow_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (IsVisible && !_isClosing)
+        {
+            try
+            {
+                Dispatcher.BeginInvoke(new Action(ScheduleAutomaticUpdateIfPossible));
+            }
+            catch (TaskCanceledException)
+            {
+            }
+        }
     }
 
     private void MainWindow_Closed(object? sender, EventArgs e)
     {
         _isClosing = true;
         _noticeCts?.Cancel();
+        _updateManager.StateChanged -= UpdateManager_StateChanged;
+        Application.Current.SessionEnding -= App_SessionEnding;
+        _tray.Dispose();
         _windowSource?.RemoveHook(WindowMessageHook);
         _windowSource = null;
         _coordinator.PeersChanged -= Coordinator_PeersChanged;
@@ -393,6 +571,7 @@ public partial class MainWindow : Window
         var sourceCount = _stagedGroups.Sum(g => g.Files.Count);
         SendButton.IsEnabled = selected is not null && online && sourceCount > 0 && sourceCount <= MaxFilesPerTransfer && !_isAdding;
         SendButton.Content = _isAdding ? "Подготовка…" : "Отправить";
+        ScheduleAutomaticUpdateIfPossible();
     }
 
     private void RefreshPeers_Click(object sender, RoutedEventArgs e)
@@ -681,6 +860,7 @@ public partial class MainWindow : Window
         ActiveTransferBadge.Visibility = activeCount > 0 ? Visibility.Visible : Visibility.Collapsed;
         NoTransfersState.Visibility = _transfers.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         TransfersScroll.Visibility = _transfers.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ScheduleAutomaticUpdateIfPossible();
     }
 
     private void CancelTransfer_Click(object sender, RoutedEventArgs e)
@@ -737,6 +917,263 @@ public partial class MainWindow : Window
         finally
         {
             _offerDialogOpen = false;
+            ScheduleAutomaticUpdateIfPossible();
+        }
+    }
+
+    // ----- GitHub updates -------------------------------------------------
+
+    private void UpdateManager_StateChanged() => Dispatch(RefreshUpdateUi);
+
+    private void RefreshUpdateUi()
+    {
+        if (_isClosing)
+        {
+            return;
+        }
+
+        var state = _updateManager.State;
+        var release = _updateManager.Release;
+        var show = release is not null && state is
+            UpdateState.Available or UpdateState.Downloading or UpdateState.Ready or
+            UpdateState.DownloadFailed or UpdateState.Applying;
+        UpdateBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show)
+        {
+            return;
+        }
+
+        var automatic = _updateManager.IsAutomatic;
+        UpdateBarTitle.Text = $"Доступно обновление {release!.DisplayVersion}";
+        UpdateBarProgress.Visibility = state == UpdateState.Downloading ? Visibility.Visible : Visibility.Collapsed;
+        UpdateBarProgress.Value = _updateManager.ProgressPercent;
+        UpdateGithubButton.Visibility = automatic || state is UpdateState.Ready or UpdateState.Applying or UpdateState.DownloadFailed
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        switch (state)
+        {
+            case UpdateState.Available:
+                UpdateBarSubtitle.Text = automatic
+                    ? "Начинаем загрузку обновления…"
+                    : "Нажмите «Обновить», чтобы открыть релиз на GitHub.";
+                UpdateActionButton.Content = "Обновить";
+                UpdateActionButton.IsEnabled = true;
+                break;
+            case UpdateState.Downloading:
+                var total = _updateManager.BytesTotal ?? 0;
+                var progress = _updateManager.ProgressPercent;
+                UpdateBarSubtitle.Text = total > 0
+                    ? $"Загружаем обновление… {progress:0}%"
+                    : $"Загружаем обновление… {UiText.FormatSize(_updateManager.BytesReceived)}";
+                UpdateActionButton.Content = total > 0 ? $"Загрузка… {progress:0}%" : "Загрузка…";
+                UpdateActionButton.IsEnabled = false;
+                break;
+            case UpdateState.Ready:
+                UpdateBarSubtitle.Text = automatic
+                    ? "Обновление загружено и проверено. Приложение перезапустится автоматически, когда не будет активных передач."
+                    : "Обновление загружено и проверено. Перезапустите приложение, чтобы установить его.";
+                UpdateActionButton.Content = "Перезапустить";
+                UpdateActionButton.IsEnabled = true;
+                break;
+            case UpdateState.DownloadFailed:
+                UpdateBarSubtitle.Text = _updateManager.ErrorMessage ??
+                                         "Не удалось загрузить обновление. Попробуйте ещё раз.";
+                UpdateActionButton.Content = "Повторить";
+                UpdateActionButton.IsEnabled = automatic;
+                break;
+            case UpdateState.Applying:
+                UpdateBarSubtitle.Text = "Перезапускаем приложение…";
+                UpdateActionButton.Content = "Перезапуск…";
+                UpdateActionButton.IsEnabled = false;
+                break;
+        }
+
+        ScheduleAutomaticUpdateIfPossible();
+    }
+
+    private void UpdateActionButton_Click(object sender, RoutedEventArgs e)
+    {
+        switch (_updateManager.State)
+        {
+            case UpdateState.Available:
+                if (_updateManager.IsAutomatic)
+                {
+                    _ = _updateManager.DownloadAsync();
+                }
+                else
+                {
+                    OpenLatestRelease();
+                }
+
+                break;
+            case UpdateState.DownloadFailed:
+                if (_updateManager.IsAutomatic)
+                {
+                    _ = _updateManager.DownloadAsync();
+                }
+                else
+                {
+                    OpenLatestRelease();
+                }
+
+                break;
+            case UpdateState.Ready:
+                ApplyUpdateAndRestart();
+                break;
+        }
+    }
+
+    private void UpdateGithubButton_Click(object sender, RoutedEventArgs e) => OpenLatestRelease();
+
+    private void OpenLatestRelease()
+    {
+        var url = _updateManager.Release?.HtmlUrl;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = "https://github.com/yaxera/Ryadom-App/releases/latest";
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ShowNotice("Не удалось открыть страницу релиза: " + ex.Message, NoticeKind.Error, 7);
+        }
+    }
+
+    private bool CanApplyUpdateNow()
+    {
+        if (_isClosing || _closePromptOpen || !IsVisible || WindowState == WindowState.Minimized)
+        {
+            return false;
+        }
+
+        if (_updateManager.State != UpdateState.Ready ||
+            string.IsNullOrWhiteSpace(_updateManager.DownloadedExePath) ||
+            !File.Exists(_updateManager.DownloadedExePath))
+        {
+            return false;
+        }
+
+        if (_staged.Count > 0 || _isAdding || _transfers.Any(t => t.IsActive))
+        {
+            return false;
+        }
+
+        return OwnedWindows.Cast<Window>().All(w => !w.IsVisible);
+    }
+
+    private void ScheduleAutomaticUpdateIfPossible()
+    {
+        if (_autoApplyPending || _isClosing || !_updateManager.IsAutomatic ||
+            _updateManager.State != UpdateState.Ready || !CanApplyUpdateNow())
+        {
+            return;
+        }
+
+        _autoApplyPending = true;
+        _ = AutoApplyAfterDelayAsync();
+    }
+
+    private async Task AutoApplyAfterDelayAsync()
+    {
+        try
+        {
+            // Give the user a moment to see that the update is being installed.
+            await Task.Delay(1300);
+            if (!_isClosing && _updateManager.IsAutomatic && _updateManager.State == UpdateState.Ready &&
+                CanApplyUpdateNow())
+            {
+                ApplyUpdateAndRestart();
+            }
+        }
+        finally
+        {
+            _autoApplyPending = false;
+        }
+    }
+
+    private void ApplyUpdateAndRestart()
+    {
+        if (_updateManager.State != UpdateState.Ready)
+        {
+            return;
+        }
+
+        if (_transfers.Any(t => t.IsActive))
+        {
+            ShowNotice("Дождитесь завершения активных передач или отмените их — затем обновление установится.",
+                NoticeKind.Info, 6);
+            return;
+        }
+
+        if (_staged.Count > 0 || _isAdding)
+        {
+            ShowNotice("Сначала отправьте или очистите выбранные файлы, чтобы не потерять их при обновлении.",
+                NoticeKind.Warning, 7);
+            return;
+        }
+
+        var downloaded = _updateManager.DownloadedExePath;
+        if (string.IsNullOrWhiteSpace(downloaded) || !File.Exists(downloaded))
+        {
+            ShowNotice("Файл обновления не найден. Нажмите «Повторить» или скачайте релиз с GitHub.",
+                NoticeKind.Error, 7);
+            return;
+        }
+
+        var currentExe = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(currentExe) || !File.Exists(currentExe))
+        {
+            ShowNotice("Не удалось определить путь к запущенному приложению. Скачайте обновление вручную.",
+                NoticeKind.Error, 7);
+            return;
+        }
+
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, "Ryadom.dll")))
+        {
+            ShowNotice("Автоматическая установка работает только в опубликованной сборке Ryadom.exe. Открываю релиз на GitHub.",
+                NoticeKind.Info, 7);
+            OpenLatestRelease();
+            return;
+        }
+
+        var targetDirectory = Path.GetDirectoryName(currentExe)!;
+        if (!UpdateInstaller.CanWriteToDirectory(targetDirectory))
+        {
+            ShowNotice("Нет прав на запись в папку с приложением. Скачайте обновление вручную по кнопке «На GitHub».",
+                NoticeKind.Warning, 9);
+            return;
+        }
+
+        try
+        {
+            var updateDirectory = Path.GetDirectoryName(downloaded)!;
+            var updaterExe = Path.Combine(updateDirectory, "Ryadom-updater.exe");
+            File.Copy(currentExe, updaterExe, true);
+
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = updaterExe,
+                WorkingDirectory = updateDirectory,
+                UseShellExecute = false
+            };
+            startInfo.ArgumentList.Add(UpdateApplier.ArgumentName);
+            startInfo.ArgumentList.Add(currentExe);
+            startInfo.ArgumentList.Add(downloaded);
+            startInfo.ArgumentList.Add(Environment.ProcessId.ToString());
+            Process.Start(startInfo);
+
+            _allowRealClose = true;
+            _updateManager.MarkApplying();
+            Close();
+        }
+        catch (Exception ex)
+        {
+            ShowNotice("Не удалось запустить установку обновления: " + ex.Message, NoticeKind.Error, 9);
         }
     }
 
@@ -744,9 +1181,11 @@ public partial class MainWindow : Window
 
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        var window = new SettingsWindow(_coordinator) { Owner = this };
+        var window = new SettingsWindow(_coordinator, _updateManager) { Owner = this };
         window.ShowDialog();
         RefreshConfigUi();
+        RefreshUpdateUi();
+        ScheduleAutomaticUpdateIfPossible();
     }
 
     private void ChangeFolder_Click(object sender, RoutedEventArgs e)

@@ -13,12 +13,16 @@ namespace Ryadom.App;
 public partial class SettingsWindow : Window
 {
     private readonly TransferCoordinator _coordinator;
+    private readonly UpdateManager _updateManager;
     private readonly ObservableCollection<PeerSettingsVm> _rows = new();
     private bool _closed;
+    private bool _loading = true;
+    private bool _updateUiLoading;
 
-    public SettingsWindow(TransferCoordinator coordinator)
+    public SettingsWindow(TransferCoordinator coordinator, UpdateManager updateManager)
     {
         _coordinator = coordinator;
+        _updateManager = updateManager;
         InitializeComponent();
         TrustedList.ItemsSource = _rows;
 
@@ -26,9 +30,13 @@ public partial class SettingsWindow : Window
         RefreshFolderText();
         RebuildRows(coordinator.GetPeers());
         UpdateTrustedSummary();
+        RefreshTraySetting();
+        RefreshUpdateSettings();
+        _loading = false;
 
         coordinator.PeersChanged += Coordinator_PeersChanged;
         coordinator.ConfigChanged += Coordinator_ConfigChanged;
+        updateManager.StateChanged += UpdateManager_StateChanged;
         Closed += SettingsWindow_Closed;
     }
 
@@ -37,6 +45,7 @@ public partial class SettingsWindow : Window
         _closed = true;
         _coordinator.PeersChanged -= Coordinator_PeersChanged;
         _coordinator.ConfigChanged -= Coordinator_ConfigChanged;
+        _updateManager.StateChanged -= UpdateManager_StateChanged;
     }
 
     private void Dispatch(Action action)
@@ -63,7 +72,113 @@ public partial class SettingsWindow : Window
         {
             RefreshFolderText();
             UpdateTrustedSummary();
+            RefreshTraySetting();
+            RefreshUpdateSettings();
         });
+
+    private void UpdateManager_StateChanged() => Dispatch(RefreshUpdateSettings);
+
+    private void RefreshTraySetting()
+    {
+        var previous = _loading;
+        _loading = true;
+        TrayAlwaysCheck.IsChecked = _coordinator.AlwaysMinimizeToTray;
+        _loading = previous;
+    }
+
+    private void RefreshUpdateSettings()
+    {
+        _updateUiLoading = true;
+        var automatic = _coordinator.UpdateMode == UpdateInstallMode.Automatic;
+        ManualUpdateRadio.IsChecked = !automatic;
+        AutomaticUpdateRadio.IsChecked = automatic;
+        _updateUiLoading = false;
+
+        InstalledVersionText.Text = $"Установлена версия {_updateManager.CurrentVersionText}";
+        var state = _updateManager.State;
+        var version = _updateManager.Release?.DisplayVersion ?? "";
+        var status = state switch
+        {
+            UpdateState.Idle => "Проверим обновления при запуске…",
+            UpdateState.Checking => "Проверяем обновления на GitHub…",
+            UpdateState.UpToDate => "Установлена последняя версия.",
+            UpdateState.Available => $"Доступна версия {version}. Обновиться можно в главном окне.",
+            UpdateState.Downloading => $"Загружаем версию {version}… {_updateManager.ProgressPercent:0}%",
+            UpdateState.Ready => $"Версия {version} загружена и готова к установке.",
+            UpdateState.DownloadFailed => _updateManager.ErrorMessage ?? "Не удалось загрузить обновление.",
+            UpdateState.CheckFailed => _updateManager.ErrorMessage ?? "Не удалось проверить обновления.",
+            UpdateState.Applying => "Перезапускаем приложение…",
+            _ => ""
+        };
+        UpdateStatusText.Text = status;
+        UpdateStatusText.Foreground = state is UpdateState.CheckFailed or UpdateState.DownloadFailed
+            ? (System.Windows.Media.Brush)FindResource("DangerBrush")
+            : (System.Windows.Media.Brush)FindResource("MutedBrush");
+        CheckUpdatesButton.IsEnabled = state is UpdateState.Idle or UpdateState.UpToDate or UpdateState.CheckFailed;
+        CheckUpdatesButton.Content = state == UpdateState.Checking ? "Проверяем…" : "Проверить обновления";
+    }
+
+    private async void CheckUpdatesButton_Click(object sender, RoutedEventArgs e)
+    {
+        await _updateManager.CheckAsync(true);
+        RefreshUpdateSettings();
+    }
+
+    private void UpdateMode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _updateUiLoading)
+        {
+            return;
+        }
+
+        var desired = AutomaticUpdateRadio.IsChecked == true
+            ? UpdateInstallMode.Automatic
+            : UpdateInstallMode.Manual;
+        if (_coordinator.UpdateMode == desired)
+        {
+            return;
+        }
+
+        try
+        {
+            _coordinator.SetUpdateMode(desired);
+        }
+        catch (Exception ex)
+        {
+            RefreshUpdateSettings();
+            UpdateStatusText.Text = "Не удалось сохранить режим обновлений: " + ex.Message;
+            UpdateStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            return;
+        }
+
+        RefreshUpdateSettings();
+    }
+
+    private void TrayAlways_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        var desired = TrayAlwaysCheck.IsChecked == true;
+        if (desired == _coordinator.AlwaysMinimizeToTray)
+        {
+            return;
+        }
+
+        TrayErrorText.Visibility = Visibility.Collapsed;
+        try
+        {
+            _coordinator.SetAlwaysMinimizeToTray(desired);
+        }
+        catch (Exception ex)
+        {
+            RefreshTraySetting();
+            TrayErrorText.Text = "Не удалось сохранить настройку трея: " + ex.Message;
+            TrayErrorText.Visibility = Visibility.Visible;
+        }
+    }
 
     private void RefreshFolderText()
     {

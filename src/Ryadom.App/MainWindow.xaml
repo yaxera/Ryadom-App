@@ -80,24 +80,62 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <Border x:Name="NoticeBar" Grid.Row="0" Visibility="Collapsed" CornerRadius="12" Padding="13,9"
-                        Margin="0,0,0,12">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="NoticeIcon" FontFamily="{StaticResource IconFont}" FontSize="14"
-                                   VerticalAlignment="Top" Margin="0,2,10,0" />
-                        <TextBlock x:Name="NoticeText" Grid.Column="1" FontSize="12.5" TextWrapping="Wrap"
-                                   VerticalAlignment="Center" MaxHeight="54" TextTrimming="CharacterEllipsis" />
-                        <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE711;"
-                                Width="28" Height="28" FontSize="10" Margin="8,0,0,0"
-                                ToolTip="Скрыть сообщение" AutomationProperties.Name="Скрыть сообщение"
-                                Click="NoticeClose_Click" />
-                    </Grid>
-                </Border>
+                <StackPanel Grid.Row="0">
+                    <!-- Update banner: only visible when a newer GitHub release is available -->
+                    <Border x:Name="UpdateBar" Visibility="Collapsed" CornerRadius="14" Background="#EAF4EE"
+                            BorderBrush="#C5DFD2" BorderThickness="1" Padding="13,10" Margin="0,0,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="36" Height="36" CornerRadius="11" Background="#D5EADF"
+                                    VerticalAlignment="Center">
+                                <TextBlock x:Name="UpdateBarIcon" Text="&#xE896;"
+                                           FontFamily="{StaticResource IconFont}" FontSize="16"
+                                           Foreground="{StaticResource AccentBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="11,0,12,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="UpdateBarTitle" Text="Доступно обновление"
+                                           FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="UpdateBarSubtitle" Text="" FontSize="12"
+                                           Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                           Margin="0,2,0,0" />
+                                <ProgressBar x:Name="UpdateBarProgress" Style="{StaticResource ThinProgressBar}"
+                                             Height="5" Margin="0,6,0,0" Visibility="Collapsed" />
+                            </StackPanel>
+                            <Button x:Name="UpdateGithubButton" Grid.Column="2" Style="{StaticResource GhostButton}"
+                                    Content="На GitHub" Click="UpdateGithubButton_Click" Visibility="Collapsed"
+                                    Padding="9,5" FontSize="12.5" Margin="0,0,3,0" VerticalAlignment="Center"
+                                    ToolTip="Открыть последний релиз на GitHub" />
+                            <Button x:Name="UpdateActionButton" Grid.Column="3" Style="{StaticResource PrimaryButton}"
+                                    Content="Обновить" Click="UpdateActionButton_Click" MinWidth="126"
+                                    Height="38" MinHeight="38" Padding="14,6" FontSize="13" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+
+                    <Border x:Name="NoticeBar" Visibility="Collapsed" CornerRadius="12" Padding="13,9"
+                            Margin="0,0,0,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="NoticeIcon" FontFamily="{StaticResource IconFont}" FontSize="14"
+                                       VerticalAlignment="Top" Margin="0,2,10,0" />
+                            <TextBlock x:Name="NoticeText" Grid.Column="1" FontSize="12.5" TextWrapping="Wrap"
+                                       VerticalAlignment="Center" MaxHeight="54" TextTrimming="CharacterEllipsis" />
+                            <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE711;"
+                                    Width="28" Height="28" FontSize="10" Margin="8,0,0,0"
+                                    ToolTip="Скрыть сообщение" AutomationProperties.Name="Скрыть сообщение"
+                                    Click="NoticeClose_Click" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
 
                 <Grid Grid.Row="1">
                     <Grid.ColumnDefinitions>
