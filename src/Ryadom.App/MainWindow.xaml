@@ -54,9 +54,13 @@
                                      VerticalAlignment="Center" />
                             <TextBlock x:Name="MyDeviceName" Text="Мой компьютер" FontSize="12.5" FontWeight="SemiBold"
                                        VerticalAlignment="Center" MaxWidth="190" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="MyDeviceIp" Text="192.168.1.2" FontSize="12"
-                                       Foreground="{StaticResource MutedBrush}" Margin="8,0,0,0"
-                                       VerticalAlignment="Center" />
+                            <Button x:Name="MyDeviceIpButton" Style="{StaticResource GhostButton}"
+                                    Content="192.168.1.2" FontSize="12" FontWeight="Normal"
+                                    Foreground="{StaticResource MutedBrush}" Padding="2,2"
+                                    Margin="8,0,0,0" VerticalAlignment="Center"
+                                    Click="MyDeviceIpButton_Click"
+                                    WindowChrome.IsHitTestVisibleInChrome="True"
+                                    ToolTip="Запустите локальный сервер, чтобы скопировать ссылку для браузера." />
                             <Ellipse x:Name="PhoneServerDot" Width="7" Height="7"
                                      Fill="{StaticResource SubtleBrush}" Margin="8,0,4,0"
                                      VerticalAlignment="Center" />

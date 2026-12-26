@@ -14,7 +14,7 @@ A simple app for Windows and Android that transfers files and folders between de
 
 - **Local network discovery** — the app finds other running Ryadom instances on Windows and Android and keeps their online/offline status up to date.
 - **Device icons** — the Windows app distinguishes phones from computers: an Android device gets a smartphone icon, and a Windows device keeps the laptop icon.
-- **Receive files from a phone via a browser** — Windows Settings can start a local server; open its link in an Android or iPhone browser and the files you choose are saved to the computer's receive folder. The server button and status are also in the header next to the IP address; hovering over a running server lets you copy its link.
+- **Receive files from a phone via a browser** — Windows Settings can start a local server; open its link in an Android or iPhone browser and the files you choose are saved to the computer's receive folder. The server button and status are also in the header next to the IP address; after the server is started, click the IP address or hover over the server button to copy the browser link.
 - **“What's new” window after an update** — after a new version is installed, the Windows app shows the list of changes once in the selected interface language. The same current-version history can be opened at any time with the “What's new?” button after the app name in the header.
 - **Drag-and-drop sending** — drag files or folders into the window or choose them with buttons. Folder nesting is preserved.
 - **Recipient selection** — computer cards with availability indicators; you can send only to a computer that is online.
@@ -32,9 +32,19 @@ A simple app for Windows and Android that transfers files and folders between de
 - **Two Windows interface languages** — Russian and English. On first launch the app opens in English and shows a language chooser: **English** or **Русский**. The choice is saved permanently and can be changed later in Settings. The Android interface remains Russian for now.
 - **Android version** — sending, confirmation, trust, sounds, and tap-to-open files work on the phone too, with background operation and notifications. See [Android](#android) (documentation in Russian).
 
+## Platform availability
+
+| Platform | Format | What is available |
+|---|---|---|
+| Windows 10/11 | App | Full sending and receiving; receiving files from a phone via a browser |
+| Android 11+ | App | Sending and receiving between Android and Windows (interface is still Russian) |
+| iPhone / iPad | Web access | Sending files only, to a Windows computer with the local server running; there is no separate iOS app |
+
+No app installation is needed on iPhone or iPad: on the Windows computer start the local server in **Settings → Receive from phone**, open the shown link in Safari, and choose files. Receiving files on iPhone and sending from iPhone to Android via the web are not supported yet.
+
 ## Quick start
 
-1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.6-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.5-android.apk`.
+1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.7-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.5-android.apk`.
 2. Run `Ryadom.exe` on two or more computers on the same local network. No installer extraction is needed: `Ryadom.exe` is self-contained and does not require .NET to be installed.
 3. On first launch Windows may ask for network access. Allow access for **private networks**.
 4. Drag files or folders into the send area, choose the computer that appears, and click **Send**.
@@ -81,7 +91,7 @@ Trust is bound to the device key (ID), not just its name or IP address. A truste
 
 Firewall rules in `Allow-Firewall.cmd` are created for `Ryadom.exe` on the “Private network” and “Domain” profiles. No rules are added for public networks.
 
-These values are used by default if you do not change them. Windows Settings has a **Ports** section for changing the UDP discovery port, the TCP transfer port, and the phone server port (1024 to 65535; the phone server port must not match the transfer port). After saving, click the **Restart** button that appears — the new ports apply after the app restarts.
+These values are used by default if you do not change them. In Windows Settings open the collapsible **Advanced settings → Ports** section to change the UDP discovery port, the TCP transfer port, and the phone server port (1024 to 65535; the phone server port must not match the transfer port). After saving, click the **Restart** button that appears — the new ports apply after the app restarts.
 
 ## Settings and trust
 
@@ -90,7 +100,7 @@ The gear icon in the upper-right corner opens Settings:
 - **Computer name** — shown to other users. Saved by **Save** or **Done**.
 - **Where to save files** — the receive folder; you can choose another folder and open it in File Explorer.
 - **Trusted computers** — a list of discovered and already trusted computers with switches. An enabled switch means files from that computer are accepted automatically; disabling it immediately returns to the confirmation prompt.
-- **Ports** — optional UDP discovery, TCP transfer, and phone server fields; default values are filled automatically.
+- **Advanced settings** — a collapsible section (collapsed by default) containing the update check interval and ports: optional UDP discovery, TCP transfer, and phone server fields with default values.
 
 A computer can also be trusted without an incoming transfer, using its switch in Settings. If a computer is currently offline, it remains in the trusted list and can send files automatically when it returns.
 
@@ -98,7 +108,7 @@ A computer can also be trusted without an incoming transfer, using its switch in
 
 In the Windows app open **Settings → Receive from phone** and click **Start server**. The app shows a link like `http://192.168.x.x:47830/?t=…` and a **Copy link** button. Open this link in the phone's browser (Chrome on Android, Safari on iPhone) on the same network, choose one or several files, and click **Send files**.
 
-The same server can be started and stopped with the button in the main-window header next to the IP address. It shows the status **Server off** or **Server on**; hovering over the button of a running server shows a tooltip with the link and a **Copy link** button.
+The same server can be started and stopped with the button in the main-window header next to the IP address. It shows the status **Server off** or **Server on**; hovering over the button of a running server shows a tooltip with the link and a **Copy link** button. After the server is started, you can also click the IP address itself in the header — the browser link will be copied.
 
 - Files are saved to the current receive folder; if names collide, a suffix `(1)`, `(2)`, etc. is added.
 - The link contains a random token and works while the server is running. After the transfer click **Stop server**. A full exit from the app stops the server.
@@ -122,7 +132,7 @@ The app queries the public GitHub API (`repos/yaxera/Ryadom-App/releases/latest`
 
 ![Update and closing behavior settings](docs/screenshot-updates.png)
 
-- **Check interval.** In Windows Settings, the Updates section lets you set how often to check for updates in minutes: a whole number from 1 to 10080. The default is 360 minutes; the value is saved in `config.json` and is applied to the scheduler immediately after saving.
+- **Check interval.** In Windows Settings, the collapsible Advanced settings section lets you set how often to check for updates in minutes: a whole number from 1 to 10080. The default is 360 minutes; the value is saved in `config.json` and is applied to the scheduler immediately after saving.
 
 - **Manual mode (default).** When a new version is released, the main window shows a banner with an **Update** button. Clicking opens an “Update available” window with **Always automatic** or **Manual**. The first option saves automatic mode and starts the download immediately; the second saves manual mode and opens the latest GitHub release page, where you download and replace the file manually.
 - **Automatic mode “Always automatic”.** The app downloads `Ryadom.exe` from the release, verifies SHA-256 (from `SHA256SUMS.txt` or the GitHub asset digest), and starts installation. An automatic restart happens only when there are no active transfers, selected files, or open dialogs in the main window; otherwise the update waits and installs after these finish. While the app is hidden in tray it does not restart itself — you can return to the window and click **Restart**. If automatic mode is already selected in Settings, new versions are downloaded automatically without an extra question.
@@ -132,7 +142,7 @@ The app queries the public GitHub API (`repos/yaxera/Ryadom-App/releases/latest`
 
 ![Close window prompt](docs/screenshot-tray.png)
 
-A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.6 release is prepared this way; the Android APK remains version 1.5.5. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top. The release description lists what was actually done and changed.
+A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.7 release is prepared this way; the Android APK remains version 1.5.5. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top. The release description lists what was actually done and changed.
 
 ![Update installation method chooser](docs/screenshot-update-choice.png)
 
@@ -194,7 +204,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 ```
 
-`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.6-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
+`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.7-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
 
 `build-android.ps1` builds `net9.0-android` and copies the signed APK to `dist\Ryadom-1.5.5-android.apk`. It expects Android SDK at `C:\Android\Sdk` and JDK at `C:\Android\jdk` (override with `-SdkDirectory` and `-JdkDirectory`). The signing key defaults to `%USERPROFILE%\.android\ryadom-release.keystore`, and the password is read from `RYADOM_ANDROID_KEYSTORE_PASSWORD` or from `ryadom-release-password.txt` next to the key. The private key and password are not part of the repository; without them the script builds a debug-signed APK suitable for testing only. Use the same key when installing updates over an existing version.
 
@@ -256,6 +266,8 @@ For 1.5.4, the Android main-screen layout was fixed: the device list, file selec
 For 1.5.5, the local phone upload server, its English and Russian pages, uploads with Cyrillic names, name-conflict and path-traversal protection, rejection of a wrong token, the main-window notice, and the What's New window in both languages were checked: it appears once after an update and is not shown again. Core automated tests: 12/12.
 
 For 1.5.6, the What's new? button and the current-version window it opens, starting the local server from the header and the status change Server off → Server on, saving a 45-minute update check interval, rejection of a phone server port equal to the transfer port, saving ports 47920/47921/47930, and the Restart button appearing were checked. Core automated tests: 12/12.
+
+For 1.5.7, checked: the hint shown when clicking the IP address before starting the server, copying the correct browser link by clicking the IP after starting the server, the collapsible Advanced settings section (collapsed by default; inside are the update check interval and ports with defaults 360 minutes, 47820, 47821, 47830), and the platform availability table in README. Core automated tests: 12/12.
 
 ## License
 

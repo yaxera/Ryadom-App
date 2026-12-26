@@ -4,6 +4,15 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.7] — 2026-12-26
+
+### Changed
+
+- **Copy the link by clicking the IP address.** After starting the local server in the Windows app, click the IP address in the header to copy the browser link. If the server is stopped, the app hints to start it first. Copying from the hover tooltip of the server button remains available.
+- **Advanced settings.** The update check interval and port settings moved into a collapsible **Advanced settings** section in Windows Settings (collapsed by default). The main settings sections are now shorter.
+- **README: platform availability.** README now has a table: Windows — app, Android — app, iPhone/iPad — web access only for sending files to a Windows computer with the local server running. Details were also added to DETAILS.
+- All 1.5.7 changes are Windows-only and documentation-related; the Android version remains 1.5.5.
+
 ## [1.5.6] — 2026-12-26
 
 ### Added

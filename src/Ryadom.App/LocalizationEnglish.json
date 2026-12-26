@@ -385,5 +385,9 @@
  "Порты не изменены.": "Ports unchanged.",
  "Локальный сервер запущен": "Local server is running",
  "Нажмите кнопку, чтобы остановить сервер.": "Click the button to stop the server.",
- "Не удалось остановить сервер: ": "Could not stop the server: "
+ "Не удалось остановить сервер: ": "Could not stop the server: ",
+ "Нажмите, чтобы скопировать ссылку для браузера.": "Click to copy the browser link.",
+ "Запустите локальный сервер, чтобы скопировать ссылку для браузера.": "Start the local server to copy the browser link.",
+ "Сначала запустите локальный сервер.": "Start the local server first.",
+ "Продвинутые настройки": "Advanced settings"
 }

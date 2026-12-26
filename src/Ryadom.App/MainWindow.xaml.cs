@@ -448,8 +448,8 @@ public partial class MainWindow : Window
     {
         MyDeviceName.Text = _coordinator.DisplayName;
         var localIp = _coordinator.LocalIpAddress;
-        MyDeviceIp.Text = string.IsNullOrWhiteSpace(localIp) ? "нет сети" : localIp;
-        MyDeviceIp.Visibility = Visibility.Visible;
+        MyDeviceIpButton.Content = string.IsNullOrWhiteSpace(localIp) ? "нет сети" : localIp;
+        MyDeviceIpButton.Visibility = Visibility.Visible;
 
         var folder = _coordinator.ReceiveFolder;
         ReceiveFolderName.Text = UiText.FolderName(folder);
@@ -1326,6 +1326,11 @@ public partial class MainWindow : Window
             ? BuildPhoneServerToolTip()
             : Loc.T("Локальный сервер остановлен. Нажмите, чтобы запустить.");
         ToolTipService.SetShowDuration(PhoneServerButton, running ? 600000 : 15000);
+        MyDeviceIpButton.Foreground = (Brush)FindResource(running ? "AccentBrush" : "MutedBrush");
+        MyDeviceIpButton.Cursor = running ? Cursors.Hand : Cursors.Arrow;
+        MyDeviceIpButton.ToolTip = Loc.T(running
+            ? "Нажмите, чтобы скопировать ссылку для браузера."
+            : "Запустите локальный сервер, чтобы скопировать ссылку для браузера.");
     }
 
     private ToolTip BuildPhoneServerToolTip()
@@ -1395,6 +1400,17 @@ public partial class MainWindow : Window
         {
             ShowNotice(Loc.T("Не удалось скопировать ссылку: ") + Loc.T(ex.Message), NoticeKind.Error, 6);
         }
+    }
+
+    private void MyDeviceIpButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_phoneServer?.IsRunning != true)
+        {
+            ShowNotice("Сначала запустите локальный сервер.", NoticeKind.Info, 3);
+            return;
+        }
+
+        CopyPhoneServerUrl();
     }
 
     private void PhoneServerButton_Click(object sender, RoutedEventArgs e)

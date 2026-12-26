@@ -1,5 +1,5 @@
 RYADOM — files over local network
-Version 1.5.6 · Windows 10/11 x64
+Version 1.5.7 · Windows 10/11 x64
 ============================================================
 
 WHAT IT IS
@@ -71,9 +71,11 @@ SETTINGS (gear icon)
   a random token; the connection is not encrypted (HTTP).
   The server can also be started with the header button next to the IP
   address; hovering over a running server lets you copy its link.
-  • Ports — defaults are UDP 47820 (discovery), TCP 47821 (transfer), and
-  47830 (phone server). The Ports section accepts custom values; after
-  saving, click “Restart”.
+  After starting the server, click the IP address in the header to copy the link.
+  • Advanced settings — a collapsible section. It contains the update check
+  interval in minutes and the ports. Default ports: UDP 47820 (discovery),
+  TCP 47821 (transfer), 47830 (phone server). Custom values are allowed;
+  after saving, click “Restart”.
 
 OPENING FILES
 • In a completed transfer, click the file name under the status — the file

@@ -209,28 +209,6 @@
                                        Margin="33,4,0,0" />
                         </StackPanel>
                     </Border>
-                    <Grid Margin="0,10,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Проверять обновления каждые" FontSize="12.5" Foreground="{StaticResource InkBrush}"
-                                   VerticalAlignment="Center" />
-                        <TextBox x:Name="UpdateIntervalBox" Grid.Column="1" Style="{StaticResource InputTextBox}"
-                                 Width="62" Height="34" MinHeight="34" MaxLength="5" Margin="8,0,0,0"
-                                 Padding="8,4" FontSize="12.5" VerticalContentAlignment="Center"
-                                 AutomationProperties.Name="Проверять обновления каждые, минут" />
-                        <TextBlock Grid.Column="2" Text="мин" FontSize="12.5" Foreground="{StaticResource MutedBrush}"
-                                   VerticalAlignment="Center" Margin="6,0,0,0" />
-                        <Button Grid.Column="4" Style="{StaticResource GhostButton}" Content="Сохранить"
-                                Click="UpdateInterval_Save" Padding="10,6" FontSize="12.5"
-                                VerticalAlignment="Center" />
-                    </Grid>
-                    <TextBlock x:Name="UpdateIntervalStatusText" FontSize="12" Foreground="{StaticResource MutedBrush}"
-                               Margin="2,5,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
                     <Grid Margin="0,9,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -314,54 +292,6 @@
 
                     <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
 
-                    <!-- Ports -->
-                    <TextBlock Text="Порты" FontSize="15" FontWeight="SemiBold" />
-                    <TextBlock Text="Изменения вступят в силу после перезапуска приложения. По умолчанию: UDP 47820, TCP 47821, сервер телефона 47830."
-                               FontSize="12.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                               Margin="0,4,0,0" />
-                    <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
-                            Margin="0,10,0,0">
-                        <StackPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,8,0">
-                                    <TextBlock Text="Поиск (UDP)" FontSize="12" Foreground="{StaticResource MutedBrush}" />
-                                    <TextBox x:Name="UdpPortBox" Style="{StaticResource InputTextBox}"
-                                             Margin="0,5,0,0" FontSize="12.5" MaxLength="5"
-                                             AutomationProperties.Name="Порт поиска UDP" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1" Margin="0,0,8,0">
-                                    <TextBlock Text="Передача (TCP)" FontSize="12" Foreground="{StaticResource MutedBrush}" />
-                                    <TextBox x:Name="TcpPortBox" Style="{StaticResource InputTextBox}"
-                                             Margin="0,5,0,0" FontSize="12.5" MaxLength="5"
-                                             AutomationProperties.Name="Порт передачи TCP" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="Сервер телефона" FontSize="12" Foreground="{StaticResource MutedBrush}" />
-                                    <TextBox x:Name="PhonePortBox" Style="{StaticResource InputTextBox}"
-                                             Margin="0,5,0,0" FontSize="12.5" MaxLength="5"
-                                             AutomationProperties.Name="Порт сервера телефона" />
-                                </StackPanel>
-                            </Grid>
-                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                <Button Style="{StaticResource GhostButton}" Content="Сохранить порты"
-                                        Click="PortsSave_Click" Padding="10,6" FontSize="12.5" />
-                                <Button x:Name="PortsRestartButton" Style="{StaticResource PrimaryButton}"
-                                        Content="Перезапустить" Click="PortsRestart_Click"
-                                        Padding="10,6" FontSize="12.5" Margin="8,0,0,0"
-                                        Visibility="Collapsed" />
-                            </StackPanel>
-                            <TextBlock x:Name="PortsStatusText" FontSize="12" Foreground="{StaticResource MutedBrush}"
-                                       Margin="2,6,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
-
                     <!-- Closing behavior -->
                     <TextBlock Text="Поведение при закрытии" FontSize="15" FontWeight="SemiBold" />
                     <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
@@ -386,6 +316,94 @@
                     </Border>
                     <TextBlock x:Name="TrayErrorText" FontSize="12" Foreground="{StaticResource DangerBrush}"
                                Margin="2,6,0,0" Visibility="Collapsed" TextWrapping="Wrap" />
+
+                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,14" />
+
+                    <!-- Advanced settings, collapsed by default -->
+                    <Expander x:Name="AdvancedSettingsExpander" IsExpanded="False"
+                              Foreground="{StaticResource InkBrush}" FontSize="15" FontWeight="SemiBold">
+                        <Expander.Header>
+                            <TextBlock Text="Продвинутые настройки" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="{StaticResource InkBrush}" Margin="2,0,0,0" />
+                        </Expander.Header>
+                        <StackPanel Margin="0,12,0,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Проверять обновления каждые" FontSize="12.5"
+                                           Foreground="{StaticResource InkBrush}" VerticalAlignment="Center" />
+                                <TextBox x:Name="UpdateIntervalBox" Grid.Column="1" Style="{StaticResource InputTextBox}"
+                                         Width="62" Height="34" MinHeight="34" MaxLength="5" Margin="8,0,0,0"
+                                         Padding="8,4" FontSize="12.5" VerticalContentAlignment="Center"
+                                         AutomationProperties.Name="Проверять обновления каждые, минут" />
+                                <TextBlock Grid.Column="2" Text="мин" FontSize="12.5"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           VerticalAlignment="Center" Margin="6,0,0,0" />
+                                <Button Grid.Column="4" Style="{StaticResource GhostButton}" Content="Сохранить"
+                                        Click="UpdateInterval_Save" Padding="10,6" FontSize="12.5"
+                                        VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock x:Name="UpdateIntervalStatusText" FontSize="12"
+                                       Foreground="{StaticResource MutedBrush}" Margin="2,5,0,0"
+                                       TextWrapping="Wrap" Visibility="Collapsed" />
+
+                            <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,18,0,14" />
+
+                            <TextBlock Text="Порты" FontSize="15" FontWeight="SemiBold" />
+                            <TextBlock Text="Изменения вступят в силу после перезапуска приложения. По умолчанию: UDP 47820, TCP 47821, сервер телефона 47830."
+                                       FontSize="12.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                       Margin="0,4,0,0" />
+                            <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
+                                    Margin="0,10,0,0">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Margin="0,0,8,0">
+                                            <TextBlock Text="Поиск (UDP)" FontSize="12"
+                                                       Foreground="{StaticResource MutedBrush}" />
+                                            <TextBox x:Name="UdpPortBox" Style="{StaticResource InputTextBox}"
+                                                     Margin="0,5,0,0" FontSize="12.5" MaxLength="5"
+                                                     AutomationProperties.Name="Порт поиска UDP" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                            <TextBlock Text="Передача (TCP)" FontSize="12"
+                                                       Foreground="{StaticResource MutedBrush}" />
+                                            <TextBox x:Name="TcpPortBox" Style="{StaticResource InputTextBox}"
+                                                     Margin="0,5,0,0" FontSize="12.5" MaxLength="5"
+                                                     AutomationProperties.Name="Порт передачи TCP" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Сервер телефона" FontSize="12"
+                                                       Foreground="{StaticResource MutedBrush}" />
+                                            <TextBox x:Name="PhonePortBox" Style="{StaticResource InputTextBox}"
+                                                     Margin="0,5,0,0" FontSize="12.5" MaxLength="5"
+                                                     AutomationProperties.Name="Порт сервера телефона" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                        <Button Style="{StaticResource GhostButton}" Content="Сохранить порты"
+                                                Click="PortsSave_Click" Padding="10,6" FontSize="12.5" />
+                                        <Button x:Name="PortsRestartButton" Style="{StaticResource PrimaryButton}"
+                                                Content="Перезапустить" Click="PortsRestart_Click"
+                                                Padding="10,6" FontSize="12.5" Margin="8,0,0,0"
+                                                Visibility="Collapsed" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="PortsStatusText" FontSize="12"
+                                               Foreground="{StaticResource MutedBrush}"
+                                               Margin="2,6,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Expander>
 
                     <Border Background="{StaticResource AccentSoftBrush}" CornerRadius="15" Padding="14,12"
                             Margin="0,10,0,4">
