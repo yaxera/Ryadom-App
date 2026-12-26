@@ -1,5 +1,5 @@
 RYADOM — files over local network
-Version 1.5.8.2 · Windows 10/11 x64
+Version 1.6 · Windows 10/11 x64
 ============================================================
 
 WHAT IT IS
@@ -78,7 +78,8 @@ SETTINGS (gear icon)
   After starting the server, click the IP address in the header to reopen the
   QR window; click the link under the code to copy it.
   • Advanced settings — a collapsible section. It contains the update check
-  interval in minutes and the ports. Default ports: UDP 47820 (discovery),
+  interval in minutes, the “Download beta versions” switch, and the ports.
+  Beta versions are off by default. Default ports: UDP 47820 (discovery),
   TCP 47821 (transfer), 47830 (phone server). Custom values are allowed;
   after saving, click “Restart”.
 

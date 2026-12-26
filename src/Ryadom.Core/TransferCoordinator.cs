@@ -101,6 +101,7 @@ public sealed class TransferCoordinator : IDisposable
     public int ConfiguredUdpPort { get { lock (_sync) { return _config.UdpPort; } } }
     public int PhoneServerPort { get { lock (_sync) { return _config.PhoneServerPort; } } }
     public int UpdateCheckIntervalMinutes { get { lock (_sync) { return _config.UpdateCheckIntervalMinutes; } } }
+    public bool IncludeBetaUpdates { get { lock (_sync) { return _config.IncludeBetaUpdates; } } }
     public string LocalIpAddress => _localIpAddress;
 
     public void Start()
@@ -329,6 +330,30 @@ public sealed class TransferCoordinator : IDisposable
             catch
             {
                 _config.UpdateCheckIntervalMinutes = previous;
+                throw;
+            }
+        }
+
+        RaiseConfigChanged();
+    }
+
+    public void SetIncludeBetaUpdates(bool include)
+    {
+        lock (_sync)
+        {
+            if (_config.IncludeBetaUpdates == include)
+            {
+                return;
+            }
+
+            _config.IncludeBetaUpdates = include;
+            try
+            {
+                _store.Save(_config);
+            }
+            catch
+            {
+                _config.IncludeBetaUpdates = !include;
                 throw;
             }
         }

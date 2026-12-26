@@ -48,6 +48,7 @@ public sealed class UpdateManager : IDisposable
     private bool _disposed;
     private int _lastIntervalMinutes;
     private UpdateInstallMode _lastMode;
+    private bool _lastIncludeBeta;
 
     public event Action? StateChanged;
 
@@ -56,6 +57,7 @@ public sealed class UpdateManager : IDisposable
         _coordinator = coordinator;
         _lastIntervalMinutes = coordinator.UpdateCheckIntervalMinutes;
         _lastMode = coordinator.UpdateMode;
+        _lastIncludeBeta = coordinator.IncludeBetaUpdates;
         _updatesDirectory = Path.Combine(profileDirectory, "updates");
         _http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         var version = typeof(UpdateManager).Assembly.GetName().Version ?? new Version(1, 0, 0);
@@ -78,9 +80,7 @@ public sealed class UpdateManager : IDisposable
     public long BytesReceived { get { lock (_gate) { return _bytesReceived; } } }
     public long? BytesTotal { get { lock (_gate) { return _bytesTotal; } } }
     public DateTimeOffset? LastCheckedUtc { get { lock (_gate) { return _lastCheckedUtc; } } }
-    public string CurrentVersionText => _service.CurrentVersion.Revision > 0
-        ? _service.CurrentVersion.ToString(4)
-        : _service.CurrentVersion.ToString(3);
+    public string CurrentVersionText => UpdateService.FormatVersion(_service.CurrentVersion);
     public bool IsAutomatic => _coordinator.UpdateMode == UpdateInstallMode.Automatic;
     public bool AutoDownload => _coordinator.UpdateMode != UpdateInstallMode.Manual;
 
@@ -199,7 +199,9 @@ public sealed class UpdateManager : IDisposable
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
                 timeout.CancelAfter(CheckTimeout);
-                var release = await _service.CheckLatestAsync(timeout.Token).ConfigureAwait(false);
+                var release = _coordinator.IncludeBetaUpdates
+                    ? await _service.CheckLatestIncludingPrereleasesAsync(timeout.Token).ConfigureAwait(false)
+                    : await _service.CheckLatestAsync(timeout.Token).ConfigureAwait(false);
                 var startDownload = false;
                 lock (_gate)
                 {
@@ -414,6 +416,13 @@ public sealed class UpdateManager : IDisposable
             if (_lastIntervalMinutes != intervalMinutes)
             {
                 _lastIntervalMinutes = intervalMinutes;
+                reschedule = _started;
+            }
+
+            var includeBeta = _coordinator.IncludeBetaUpdates;
+            if (_lastIncludeBeta != includeBeta)
+            {
+                _lastIncludeBeta = includeBeta;
                 reschedule = _started;
             }
 

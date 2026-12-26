@@ -37,7 +37,7 @@ public partial class App : Application
             var store = new ConfigStore(profile);
             var initialConfig = store.LoadOrCreate();
             var assemblyVersion = typeof(App).Assembly.GetName().Version ?? new Version(1, 5, 0);
-            var currentVersion = assemblyVersion.Revision > 0 ? assemblyVersion.ToString(4) : assemblyVersion.ToString(3);
+            var currentVersion = UpdateService.FormatVersion(assemblyVersion);
             var previousVersion = initialConfig.LastSeenVersion ?? "";
             var shouldShowWhatsNew = false;
             if (!string.Equals(previousVersion, currentVersion, StringComparison.Ordinal))

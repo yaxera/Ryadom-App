@@ -16,7 +16,7 @@ public sealed record UpdateRelease(
     string Body,
     IReadOnlyList<UpdateAssetInfo> Assets)
 {
-    public string DisplayVersion => Version.Revision > 0 ? Version.ToString(4) : Version.ToString(3);
+    public string DisplayVersion => UpdateService.FormatVersion(Version);
 
     public UpdateAssetInfo? FindAsset(string name) =>
         Assets.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -71,7 +71,127 @@ public sealed class UpdateService
         _apiBaseUri = EnsureTrailingSlash(apiBaseUri ?? new Uri("https://api.github.com/"));
         _owner = owner;
         _repository = repository;
-        _userAgent = $"Ryadom-App/{(_currentVersion.Revision > 0 ? _currentVersion.ToString(4) : _currentVersion.ToString(3))}";
+        _userAgent = $"Ryadom-App/{FormatVersion(_currentVersion)}";
+    }
+
+    /// <summary>
+    /// Checks the releases list (including pre-release/beta builds) and returns the
+    /// highest version newer than the current one. Used only when the user opted in
+    /// to beta updates; the normal stable channel keeps using releases/latest.
+    /// </summary>
+    public async Task<UpdateRelease?> CheckLatestIncludingPrereleasesAsync(CancellationToken token = default)
+    {
+        try
+        {
+            var endpoint = new Uri(
+                _apiBaseUri,
+                $"repos/{_owner}/{_repository}/releases?per_page=100");
+            using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+            AddCommonHeaders(request);
+
+            using var response = await _http
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
+                .ConfigureAwait(false);
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                throw new UpdateCheckException(
+                    "Релизы не найдены: репозиторий обновлений недоступен или в нём ещё нет опубликованных версий.");
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var code = (int)response.StatusCode;
+                if (code is 403 or 429)
+                {
+                    throw new UpdateCheckException("GitHub временно ограничил проверку обновлений. Попробуйте позже.");
+                }
+
+                throw new UpdateCheckException($"GitHub вернул ошибку {code} при проверке обновлений.");
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                throw new UpdateCheckException("GitHub вернул ответ неизвестного формата.");
+            }
+
+            UpdateRelease? best = null;
+            foreach (var root in document.RootElement.EnumerateArray())
+            {
+                if (root.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                if (root.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True)
+                {
+                    continue;
+                }
+
+                var tag = root.TryGetProperty("tag_name", out var tagElement) ? tagElement.GetString() : null;
+                var version = ParseVersion(tag);
+                if (version is null || CompareVersions(version, _currentVersion) <= 0)
+                {
+                    continue;
+                }
+
+                var title = root.TryGetProperty("name", out var nameElement)
+                    ? nameElement.GetString() ?? $"Рядом {version}"
+                    : $"Рядом {version}";
+                var htmlUrl = root.TryGetProperty("html_url", out var htmlElement)
+                    ? htmlElement.GetString() ?? ""
+                    : "";
+                var body = root.TryGetProperty("body", out var bodyElement)
+                    ? bodyElement.GetString() ?? ""
+                    : "";
+                var assets = new List<UpdateAssetInfo>();
+                if (root.TryGetProperty("assets", out var assetsElement) && assetsElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var assetElement in assetsElement.EnumerateArray())
+                    {
+                        var assetName = assetElement.TryGetProperty("name", out var an) ? an.GetString() : null;
+                        var downloadUrl = assetElement.TryGetProperty("browser_download_url", out var du) ? du.GetString() : null;
+                        if (string.IsNullOrWhiteSpace(assetName) || string.IsNullOrWhiteSpace(downloadUrl))
+                        {
+                            continue;
+                        }
+
+                        var size = assetElement.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var parsedSize)
+                            ? parsedSize
+                            : 0;
+                        var digest = assetElement.TryGetProperty("digest", out var dg) ? dg.GetString() : null;
+                        assets.Add(new UpdateAssetInfo(assetName, downloadUrl, size, digest));
+                    }
+                }
+
+                var candidate = new UpdateRelease(version, tag ?? $"v{version}", title, htmlUrl, body, assets);
+                if (best is null || CompareVersions(candidate.Version, best.Version) > 0)
+                {
+                    best = candidate;
+                }
+            }
+
+            return best;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (TaskCanceledException ex)
+        {
+            throw new UpdateCheckException("GitHub не ответил вовремя. Попробуйте проверить обновления позже.", ex);
+        }
+        catch (UpdateCheckException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException)
+        {
+            throw new UpdateCheckException(
+                "Не удалось связаться с GitHub. Проверьте подключение к интернету и попробуйте ещё раз.",
+                ex);
+        }
     }
 
     public Version CurrentVersion => _currentVersion;
@@ -445,6 +565,21 @@ public sealed class UpdateService
 
     public static int CompareVersions(Version left, Version right) =>
         NormalizeVersion(left).CompareTo(NormalizeVersion(right));
+
+    /// <summary>
+    /// Stable releases use two components (1.6); beta releases use three or four
+    /// components (1.6.1, 1.5.8.2). Build == 0 and Revision == 0 means a stable release.
+    /// </summary>
+    public static string FormatVersion(Version version)
+    {
+        var normalized = NormalizeVersion(version);
+        if (normalized.Revision > 0)
+        {
+            return normalized.ToString(4);
+        }
+
+        return normalized.Build > 0 ? normalized.ToString(3) : normalized.ToString(2);
+    }
 
     private static Uri EnsureTrailingSlash(Uri uri) =>
         uri.AbsoluteUri.EndsWith("/", StringComparison.Ordinal) ? uri : new Uri(uri.AbsoluteUri + "/");

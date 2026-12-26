@@ -132,6 +132,7 @@ internal static class Program
         Equal(47821, first.TcpPort, "TCP-порт по умолчанию");
         Equal(47830, first.PhoneServerPort, "порт сервера телефона по умолчанию");
         Equal(360, first.UpdateCheckIntervalMinutes, "интервал проверки обновлений по умолчанию — 360 минут");
+        Assert(!first.IncludeBetaUpdates, "бета-версии по умолчанию не запрашиваются");
         Equal("", first.LastSeenVersion, "версия показа окна «Что нового» изначально не задана");
         first.LastSeenVersion = "1.5.4";
         store.Save(first);
@@ -152,6 +153,7 @@ internal static class Program
             coordinator.SetLanguage(AppLanguage.Russian);
             coordinator.SetUpdateCheckIntervalMinutes(45);
             coordinator.SetPorts(47920, 47921, 47930);
+            coordinator.SetIncludeBetaUpdates(true);
             var json = File.ReadAllText(store.ConfigPath, Encoding.UTF8);
             Assert(json.Contains("\"updateMode\": \"automatic\"", StringComparison.Ordinal), "режим обновлений сохраняется строкой в JSON");
             Assert(json.Contains("\"alwaysMinimizeToTray\": true", StringComparison.Ordinal), "настройка трея сохраняется в JSON");
@@ -160,6 +162,7 @@ internal static class Program
             Assert(json.Contains("\"languageChosen\": true", StringComparison.Ordinal), "отметка о выборе языка сохраняется в JSON");
             Assert(json.Contains("\"updateCheckIntervalMinutes\": 45", StringComparison.Ordinal), "интервал проверки обновлений сохраняется в JSON");
             Assert(json.Contains("\"phoneServerPort\": 47930", StringComparison.Ordinal), "порт сервера телефона сохраняется в JSON");
+            Assert(json.Contains("\"includeBetaUpdates\": true", StringComparison.Ordinal), "настройка бета-версий сохраняется в JSON");
         }
         finally
         {
@@ -178,6 +181,7 @@ internal static class Program
             Equal(47920, reloaded.ConfiguredUdpPort, "UDP-порт восстанавливается после перезапуска");
             Equal(47921, reloaded.ConfiguredTcpPort, "TCP-порт восстанавливается после перезапуска");
             Equal(47930, reloaded.PhoneServerPort, "порт сервера телефона восстанавливается после перезапуска");
+            Assert(reloaded.IncludeBetaUpdates, "настройка бета-версий восстанавливается после перезапуска");
             reloaded.SetUpdateMode(UpdateInstallMode.PromptToInstall);
             var promptJson = File.ReadAllText(store.ConfigPath, Encoding.UTF8);
             Assert(promptJson.Contains("\"updateMode\": \"promptToInstall\"", StringComparison.Ordinal), "режим установки по кнопке сохраняется в JSON");
@@ -254,6 +258,8 @@ internal static class Program
             "четырёхчастная версия новее трёхчастной");
         Equal("1.5.8.1", new UpdateRelease(new Version(1, 5, 8, 1), "v1.5.8.1", "", "", "", Array.Empty<UpdateAssetInfo>()).DisplayVersion,
             "четырёхчастная версия отображается полностью");
+        Equal("1.6", new UpdateRelease(new Version(1, 6, 0), "v1.6", "", "", "", Array.Empty<UpdateAssetInfo>()).DisplayVersion,
+            "главная версия 1.6 отображается без нулевого патча");
 
         var release = ReleaseJson("v2.1.0");
         var handler = new StubHttpMessageHandler(_ => JsonResponse(release));
@@ -261,11 +267,23 @@ internal static class Program
         var service = new UpdateService(http, new Version(1, 1, 0), new Uri("https://api.test/"));
         var found = await service.CheckLatestAsync();
         Assert(found is not null, "новый релиз должен быть найден");
-        Equal("2.1.0", found!.DisplayVersion, "версия релиза");
+        Equal("2.1", found!.DisplayVersion, "версия стабильного релиза отображается без нулевого патча");
         Equal("https://github.com/yaxera/Ryadom-App/releases/tag/v2.1.0", found.HtmlUrl, "ссылка на релиз");
         Equal(1, found.Assets.Count(a => a.Name == "Ryadom.exe"), "ассет Ryadom.exe в релизе");
         Assert(handler.Requests[0].AbsoluteUri == "https://api.test/repos/yaxera/Ryadom-App/releases/latest", "запрос к releases/latest");
-        Assert(handler.UserAgents[0]!.StartsWith("Ryadom-App/1.1.0", StringComparison.Ordinal), "User-Agent содержит версию приложения");
+        Assert(handler.UserAgents[0]!.StartsWith("Ryadom-App/1.1", StringComparison.Ordinal), "User-Agent содержит версию приложения");
+
+        var betaListJson = "[" + ReleaseJson("v2.1.0") + "," +
+                           ReleaseJson("v2.2.0-beta.1", prerelease: true) + "]";
+        var betaHandler = new StubHttpMessageHandler(_ => JsonResponse(betaListJson));
+        using var betaHttp = new HttpClient(betaHandler);
+        var betaService = new UpdateService(betaHttp, new Version(1, 1, 0), new Uri("https://api.test/"));
+        var betaFound = await betaService.CheckLatestIncludingPrereleasesAsync();
+        Assert(betaFound is not null, "бета-релиз должен находиться при включённом бета-канале");
+        Equal("2.2", betaFound!.DisplayVersion, "версия бета-релиза");
+        Assert(betaHandler.Requests[0].AbsoluteUri ==
+               "https://api.test/repos/yaxera/Ryadom-App/releases?per_page=100",
+            "бета-канал запрашивает список релизов, включая pre-release");
 
         var currentHandler = new StubHttpMessageHandler(_ => JsonResponse(release));
         using var currentHttp = new HttpClient(currentHandler);
@@ -338,7 +356,7 @@ internal static class Program
         var progress = new List<UpdateDownloadProgress>();
         var path = await service.DownloadVerifiedExecutableAsync(release, destination, new InlineProgress<UpdateDownloadProgress>(progress.Add));
         Assert(File.Exists(path), "проверенный EXE сохранён");
-        Assert(path.EndsWith("Ryadom-2.1.0.exe", StringComparison.OrdinalIgnoreCase), "имя файла содержит версию");
+        Assert(path.EndsWith("Ryadom-2.1.exe", StringComparison.OrdinalIgnoreCase), "имя файла содержит версию");
         Assert(File.ReadAllBytes(path).SequenceEqual(payload), "содержимое загруженного EXE совпадает");
         Assert(!File.Exists(path + ".download"), "временный .download удалён после успеха");
         Assert(progress.Count >= 2 && progress[0].BytesReceived == 0 && progress[^1].Percent == 100, "прогресс загрузки передан");
@@ -381,8 +399,8 @@ internal static class Program
             Assert(ex.Message.Contains("сумма", StringComparison.OrdinalIgnoreCase), "ошибка объясняет несовпадение SHA-256");
         }
 
-        Assert(!File.Exists(Path.Combine(badDir, "Ryadom-2.1.0.exe")), "EXE с неверной SHA-256 не сохранён");
-        Assert(!File.Exists(Path.Combine(badDir, "Ryadom-2.1.0.exe.download")), "временный файл удалён после ошибки SHA-256");
+        Assert(!File.Exists(Path.Combine(badDir, "Ryadom-2.1.exe")), "EXE с неверной SHA-256 не сохранён");
+        Assert(!File.Exists(Path.Combine(badDir, "Ryadom-2.1.exe.download")), "временный файл удалён после ошибки SHA-256");
     }
 
     private static Task TestUpdateInstaller(string root)
@@ -392,7 +410,7 @@ internal static class Program
         Directory.CreateDirectory(appDir);
         Directory.CreateDirectory(updatesDir);
         var target = Path.Combine(appDir, "Ryadom.exe");
-        var downloaded = Path.Combine(updatesDir, "Ryadom-2.1.0.exe");
+        var downloaded = Path.Combine(updatesDir, "Ryadom-2.1.exe");
         File.WriteAllText(target, "old version");
         File.WriteAllText(downloaded, "new version with real payload");
         Assert(UpdateInstaller.CanWriteToDirectory(appDir), "папка приложения доступна для записи");

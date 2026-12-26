@@ -18,6 +18,7 @@ public sealed class AppConfig
     public int UdpPort { get; set; } = 47820;
     public int PhoneServerPort { get; set; } = 47830;
     public int UpdateCheckIntervalMinutes { get; set; } = 360;
+    public bool IncludeBetaUpdates { get; set; }
     public List<TrustedDevice> TrustedDevices { get; set; } = new();
     public UpdateInstallMode UpdateMode { get; set; } = UpdateInstallMode.Manual;
     public bool AlwaysMinimizeToTray { get; set; }

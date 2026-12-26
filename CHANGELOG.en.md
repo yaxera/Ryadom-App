@@ -4,6 +4,25 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.6] — 2026-12-26
+
+The first main stable release under the new scheme. `1.x` versions are main stable releases; `1.x.x` versions are beta releases published as pre-release on GitHub.
+
+### Key changes across the 1.5.x → 1.6 series
+
+- **Two Windows interface languages.** Complete English translation, first launch in English with an English / Русский choice, a language switch in Settings, and automatic restart. Documentation and releases are bilingual; the Android interface remains Russian.
+- **Android app and shared Windows↔Android features.** Native Android client with local-network sending and receiving, confirmation, trusted devices, sounds, notifications, and opening files from history. Fixed computer discovery, SAF save-folder selection on every accepted transfer, the false “not enough free space” error, and the blank Android main screen.
+- **Latin paths.** App folders are now `Downloads\Ryadom`, `%LOCALAPPDATA%\Ryadom`, and `ryadom-temp`; the legacy `Downloads\Рядом` folder is migrated automatically.
+- **Receiving files from a phone via a browser.** The local server in the Windows app lets Android and iPhone send files to the computer via a browser. Added a QR code window on server start, a clickable link under the code, a server status button in the header next to the IP, link copying from the hover tooltip, and reopening the QR window by clicking the IP.
+- **Port and server settings.** The collapsible Advanced settings section lets you change discovery (UDP), transfer (TCP), and phone server ports; defaults are `47820`, `47821`, and `47830`.
+- **Flexible updates.** Configurable update check interval in minutes; three modes: manual GitHub-only, automatic download with installation by the Update now button, and fully automatic installation without a button; SHA-256 verification.
+- **Beta channel.** Beta versions `1.x.x` are marked as pre-release on GitHub. Advanced settings has a **Download beta versions** switch: off — main `1.x` only, on — beta versions are included.
+- **What's new window.** After an update the Windows app shows the current version's changes once in the selected language; the same history can be opened with the What's new? button in the header.
+- **Documentation.** README is concise and includes platform availability (Windows and Android apps; iPhone/iPad web access for sending files to Windows). Details and all features are in DETAILS.md and DETAILS.en.md.
+- **Network and devices.** Added phone/computer icons, unicast UDP probes, fallback TCP discovery, and four-part version parsing.
+
+The Android version was not changed in this release and remains 1.5.5; its APK is attached unchanged.
+
 ## [1.5.8.2] — 2026-12-26
 
 ### Changed

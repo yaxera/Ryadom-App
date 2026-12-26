@@ -40,6 +40,7 @@ public partial class SettingsWindow : Window
         RefreshPhoneServerUi();
         RefreshUpdateIntervalSetting();
         RefreshPortsSettings();
+        RefreshBetaUpdatesSetting();
         _loading = false;
 
         coordinator.PeersChanged += Coordinator_PeersChanged;
@@ -169,6 +170,7 @@ public partial class SettingsWindow : Window
             RefreshUpdateSettings();
             RefreshUpdateIntervalSetting();
             RefreshPortsSettings();
+            RefreshBetaUpdatesSetting();
         });
 
     private void UpdateManager_StateChanged() => Dispatch(RefreshUpdateSettings);
@@ -277,6 +279,40 @@ public partial class SettingsWindow : Window
         }
 
         UpdateIntervalBox.Text = _coordinator.UpdateCheckIntervalMinutes.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private void RefreshBetaUpdatesSetting()
+    {
+        var previous = _loading;
+        _loading = true;
+        BetaUpdatesCheck.IsChecked = _coordinator.IncludeBetaUpdates;
+        _loading = previous;
+    }
+
+    private void BetaUpdates_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        var desired = BetaUpdatesCheck.IsChecked == true;
+        if (desired == _coordinator.IncludeBetaUpdates)
+        {
+            return;
+        }
+
+        BetaUpdatesErrorText.Visibility = Visibility.Collapsed;
+        try
+        {
+            _coordinator.SetIncludeBetaUpdates(desired);
+        }
+        catch (Exception ex)
+        {
+            RefreshBetaUpdatesSetting();
+            BetaUpdatesErrorText.Text = Loc.T("Не удалось сохранить настройку бета-версий: ") + Loc.T(ex.Message);
+            BetaUpdatesErrorText.Visibility = Visibility.Visible;
+        }
     }
 
     private void UpdateInterval_Save(object sender, RoutedEventArgs e)

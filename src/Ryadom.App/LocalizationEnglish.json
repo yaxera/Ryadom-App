@@ -409,5 +409,8 @@
  "Нажмите «Обновить», чтобы открыть релиз на GitHub.": "Click “Update” to open the GitHub release.",
  "Обновление загружено и проверено. Нажмите «Обновиться», чтобы установить его.": "The update has been downloaded and verified. Click “Update now” to install it.",
  "Обновление загружено и проверено. Установите его вручную с GitHub.": "The update has been downloaded and verified. Install it manually from GitHub.",
- "Обновиться": "Update now"
+ "Обновиться": "Update now",
+ "Скачивать бета-версии": "Download beta versions",
+ "Включать предварительные бета-версии 1.х.х при поиске обновлений. Выключено — только главные версии 1.х.": "Include 1.x.x pre-release beta versions when checking for updates. Off — main 1.x versions only.",
+ "Не удалось сохранить настройку бета-версий: ": "Could not save the beta versions setting: "
 }

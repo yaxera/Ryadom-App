@@ -359,6 +359,30 @@
                                        Foreground="{StaticResource MutedBrush}" Margin="2,5,0,0"
                                        TextWrapping="Wrap" Visibility="Collapsed" />
 
+                            <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
+                                    Margin="0,10,0,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Скачивать бета-версии" FontSize="13.5"
+                                                   FontWeight="SemiBold" />
+                                        <TextBlock Text="Включать предварительные бета-версии 1.х.х при поиске обновлений. Выключено — только главные версии 1.х."
+                                                   FontSize="12" Foreground="{StaticResource MutedBrush}"
+                                                   TextWrapping="Wrap" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="BetaUpdatesCheck" Grid.Column="1"
+                                              Style="{StaticResource SwitchCheckBox}"
+                                              Checked="BetaUpdates_Changed" Unchecked="BetaUpdates_Changed"
+                                              VerticalAlignment="Center" ToolTip="Скачивать бета-версии" />
+                                </Grid>
+                            </Border>
+                            <TextBlock x:Name="BetaUpdatesErrorText" FontSize="12"
+                                       Foreground="{StaticResource DangerBrush}" Margin="2,6,0,0"
+                                       Visibility="Collapsed" TextWrapping="Wrap" />
+
                             <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,18,0,14" />
 
                             <TextBlock Text="Порты" FontSize="15" FontWeight="SemiBold" />

@@ -18,6 +18,7 @@ A simple app for Windows and Android that transfers files and folders between de
 - **Receive from a phone via a link (Windows only)** — a local server in Settings and a start button with status in the header next to the IP; starting the server opens a QR code window. Android or iPhone scans the code or opens the link in a browser and sends files. A closed window can be reopened by clicking the IP address; clicking the full link under the QR code copies it.
 - **Autonomy and security** — files go directly between devices; SHA-256 is verified before saving; no shared folder access is required.
 - **GitHub updates** — three modes: manual GitHub-only installation, automatic download with installation by the Update now button, and fully automatic installation without a button; SHA-256 verification and a configurable check interval in minutes (in Advanced settings). After an update the Windows app shows a What's New window in the selected language; it can also be opened with the What's new? button in the header.
+- **Beta channel** — `1.x` versions (for example, `1.6`, `1.7`) are main stable releases, while `1.x.x` (for example, `1.6.1`, `1.6.2`) are beta versions marked as pre-release on GitHub. Advanced settings has a **Download beta versions** switch; it is off by default, so only stable versions are offered.
 
 ## Platform availability
 
@@ -33,7 +34,7 @@ No app installation is needed on iPhone or iPad: on the Windows computer start t
 
 **Windows**
 
-1. Download `Ryadom-1.5.8.2-win-x64.zip` or `Ryadom.exe` from [Releases](https://github.com/yaxera/Ryadom-App/releases/latest).
+1. Download `Ryadom-1.6-win-x64.zip` or `Ryadom.exe` from [Releases](https://github.com/yaxera/Ryadom-App/releases/latest).
 2. Run the app on two or more devices on the same network — .NET does not need to be installed.
 3. On first launch allow access for **private networks**, choose a language, and drag files into the window.
 4. If devices cannot see each other, run `Allow-Firewall.cmd` (administrator rights required) or allow `Ryadom.exe` through Windows Firewall for private networks.
