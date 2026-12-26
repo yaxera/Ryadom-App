@@ -1,0 +1,102 @@
+<Window x:Class="Ryadom.App.PhoneQrWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Открыть на телефоне — Рядом"
+        Width="500" SizeToContent="Height"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Border Margin="20" CornerRadius="24" Background="{StaticResource SurfaceBrush}">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="38" ShadowDepth="10" Direction="270" Opacity="0.26" Color="#10241B" />
+        </Border.Effect>
+        <Grid ClipToBounds="True">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="7" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Border Grid.Row="0" Background="{StaticResource AccentBrush}" CornerRadius="24,24,0,0" />
+
+            <Grid Grid.Row="1" Margin="28,21,25,24">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="46" Height="46" CornerRadius="14" Background="{StaticResource AccentSoftBrush}"
+                            VerticalAlignment="Top">
+                        <TextBlock Text="&#xE8EA;" FontFamily="{StaticResource IconFont}" FontSize="21"
+                                   Foreground="{StaticResource AccentBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="13,0,8,0">
+                        <TextBlock Text="Открыть на телефоне" FontFamily="{StaticResource DisplayFont}"
+                                   FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="Отсканируйте QR-код камерой телефона или откройте ссылку в браузере."
+                                   FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                   Margin="0,3,0,0" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE711;"
+                            Click="CloseButton_Click" VerticalAlignment="Top" ToolTip="Закрыть"
+                            AutomationProperties.Name="Закрыть" />
+                </Grid>
+
+                <Border Grid.Row="1" Background="White" CornerRadius="18" Padding="18"
+                        BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
+                        HorizontalAlignment="Center" Margin="0,20,0,0">
+                    <Image x:Name="QrImage" Width="280" Height="280" Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="NearestNeighbor"
+                           SnapsToDevicePixels="True" />
+                </Border>
+
+                <StackPanel Grid.Row="2" Margin="0,17,0,0">
+                    <TextBlock Text="Ссылка для браузера" FontSize="11.5" Foreground="{StaticResource MutedBrush}"
+                               HorizontalAlignment="Center" />
+                    <Button x:Name="UrlButton" Click="UrlButton_Click" Background="Transparent" BorderThickness="0"
+                            Padding="8,5" Margin="0,4,0,0" HorizontalAlignment="Center" Cursor="Hand"
+                            FocusVisualStyle="{x:Null}"
+                            ToolTip="Нажмите на ссылку, чтобы скопировать её.">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bd" Background="Transparent" CornerRadius="8"
+                                        Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftStrongBrush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <TextBlock x:Name="UrlText" FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap"
+                                   TextAlignment="Center" />
+                    </Button>
+                    <TextBlock Text="Нажмите на ссылку, чтобы скопировать её." FontSize="11.5"
+                               Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center"
+                               Margin="0,2,0,0" />
+                    <TextBlock x:Name="CopyStatusText" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{StaticResource SuccessBrush}" HorizontalAlignment="Center"
+                               TextWrapping="Wrap" Margin="0,5,0,0" Visibility="Collapsed" />
+                </StackPanel>
+
+                <Button Grid.Row="3" Style="{StaticResource PrimaryButton}" Content="Закрыть"
+                        Height="44" MinHeight="44" Width="124" HorizontalAlignment="Right"
+                        Margin="0,16,0,0" Click="CloseButton_Click" FontSize="14" />
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

@@ -389,5 +389,12 @@
  "Нажмите, чтобы скопировать ссылку для браузера.": "Click to copy the browser link.",
  "Запустите локальный сервер, чтобы скопировать ссылку для браузера.": "Start the local server to copy the browser link.",
  "Сначала запустите локальный сервер.": "Start the local server first.",
- "Продвинутые настройки": "Advanced settings"
+ "Продвинутые настройки": "Advanced settings",
+ "Открыть на телефоне — Рядом": "Open on your phone — Ryadom",
+ "Открыть на телефоне": "Open on your phone",
+ "Отсканируйте QR-код камерой телефона или откройте ссылку в браузере.": "Scan the QR code with your phone camera or open the link in a browser.",
+ "Ссылка для браузера": "Link for the browser",
+ "Нажмите на ссылку, чтобы скопировать её.": "Click the link to copy it.",
+ "Открыть QR-код и ссылку для телефона.": "Open the QR code and phone link.",
+ "Запустите локальный сервер, чтобы открыть ссылку для телефона.": "Start the local server to open the phone link."
 }

@@ -88,6 +88,7 @@ public partial class SettingsWindow : Window
         }
 
         PhoneServerErrorText.Visibility = Visibility.Collapsed;
+        var started = false;
         try
         {
             if (_phoneServer.IsRunning)
@@ -97,6 +98,7 @@ public partial class SettingsWindow : Window
             else
             {
                 _phoneServer.Start();
+                started = _phoneServer.IsRunning;
             }
         }
         catch (Exception ex)
@@ -107,6 +109,11 @@ public partial class SettingsWindow : Window
         }
 
         RefreshPhoneServerUi();
+        if (started && _phoneServer.Url is { } url)
+        {
+            var window = new PhoneQrWindow(url) { Owner = this };
+            window.ShowDialog();
+        }
     }
 
     private void PhoneServerCopyButton_Click(object sender, RoutedEventArgs e)

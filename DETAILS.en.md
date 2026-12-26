@@ -14,7 +14,7 @@ A simple app for Windows and Android that transfers files and folders between de
 
 - **Local network discovery** — the app finds other running Ryadom instances on Windows and Android and keeps their online/offline status up to date.
 - **Device icons** — the Windows app distinguishes phones from computers: an Android device gets a smartphone icon, and a Windows device keeps the laptop icon.
-- **Receive files from a phone via a browser** — Windows Settings can start a local server; open its link in an Android or iPhone browser and the files you choose are saved to the computer's receive folder. The server button and status are also in the header next to the IP address; after the server is started, click the IP address or hover over the server button to copy the browser link.
+- **Receive files from a phone via a browser** — Windows Settings can start a local server, after which a window with a QR code and the full link opens. The files you choose on the phone are saved to the computer's receive folder. The server button and status are also in the header next to the IP address; after closing, the QR window can be reopened by clicking the IP address, and clicking the link under the QR code copies it.
 - **“What's new” window after an update** — after a new version is installed, the Windows app shows the list of changes once in the selected interface language. The same current-version history can be opened at any time with the “What's new?” button after the app name in the header.
 - **Drag-and-drop sending** — drag files or folders into the window or choose them with buttons. Folder nesting is preserved.
 - **Recipient selection** — computer cards with availability indicators; you can send only to a computer that is online.
@@ -44,7 +44,7 @@ No app installation is needed on iPhone or iPad: on the Windows computer start t
 
 ## Quick start
 
-1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.7-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.5-android.apk`.
+1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.8-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.5-android.apk`.
 2. Run `Ryadom.exe` on two or more computers on the same local network. No installer extraction is needed: `Ryadom.exe` is self-contained and does not require .NET to be installed.
 3. On first launch Windows may ask for network access. Allow access for **private networks**.
 4. Drag files or folders into the send area, choose the computer that appears, and click **Send**.
@@ -106,9 +106,9 @@ A computer can also be trusted without an incoming transfer, using its switch in
 
 ## Receiving files from a phone
 
-In the Windows app open **Settings → Receive from phone** and click **Start server**. The app shows a link like `http://192.168.x.x:47830/?t=…` and a **Copy link** button. Open this link in the phone's browser (Chrome on Android, Safari on iPhone) on the same network, choose one or several files, and click **Send files**.
+In the Windows app open **Settings → Receive from phone** and click **Start server**. Starting the server opens a window with a QR code and the full link like `http://192.168.x.x:47830/?t=…` below it. Scan the QR code with the phone camera or open the link in the browser (Chrome on Android, Safari on iPhone) on the same network, choose one or several files, and click **Send files**. Clicking the link under the QR code copies it to the clipboard. Settings also retains the **Copy link** button.
 
-The same server can be started and stopped with the button in the main-window header next to the IP address. It shows the status **Server off** or **Server on**; hovering over the button of a running server shows a tooltip with the link and a **Copy link** button. After the server is started, you can also click the IP address itself in the header — the browser link will be copied.
+The same server can be started and stopped with the button in the main-window header next to the IP address. It shows the status **Server off** or **Server on**; hovering over the button of a running server shows a tooltip with the link and a **Copy link** button. Starting the server from the header or from Settings opens the QR window. After closing it, click the IP address in the header to reopen it.
 
 - Files are saved to the current receive folder; if names collide, a suffix `(1)`, `(2)`, etc. is added.
 - The link contains a random token and works while the server is running. After the transfer click **Stop server**. A full exit from the app stops the server.
@@ -142,7 +142,7 @@ The app queries the public GitHub API (`repos/yaxera/Ryadom-App/releases/latest`
 
 ![Close window prompt](docs/screenshot-tray.png)
 
-A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.7 release is prepared this way; the Android APK remains version 1.5.5. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top. The release description lists what was actually done and changed.
+A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.8 release is prepared this way; the Android APK remains version 1.5.5. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top. The release description lists what was actually done and changed.
 
 ![Update installation method chooser](docs/screenshot-update-choice.png)
 
@@ -184,7 +184,7 @@ In a completed transfer card, file names appear as links under the status. Click
 
 ## Building from source
 
-Windows requires Windows 10/11 x64 and .NET SDK 8 or 9; no external NuGet packages are used. Android additionally requires the .NET `android` workload, JDK 17, Android SDK 35, and the `Xamarin.AndroidX.Core` NuGet package.
+Windows requires Windows 10/11 x64 and .NET SDK 8 or 9; the Windows app uses the `QRCoder` NuGet package to generate QR codes. Android additionally requires the .NET `android` workload, JDK 17, Android SDK 35, and the `Xamarin.AndroidX.Core` NuGet package.
 
 ```powershell
 # Get the source
@@ -204,7 +204,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 ```
 
-`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.7-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
+`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.8-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
 
 `build-android.ps1` builds `net9.0-android` and copies the signed APK to `dist\Ryadom-1.5.5-android.apk`. It expects Android SDK at `C:\Android\Sdk` and JDK at `C:\Android\jdk` (override with `-SdkDirectory` and `-JdkDirectory`). The signing key defaults to `%USERPROFILE%\.android\ryadom-release.keystore`, and the password is read from `RYADOM_ANDROID_KEYSTORE_PASSWORD` or from `ryadom-release-password.txt` next to the key. The private key and password are not part of the repository; without them the script builds a debug-signed APK suitable for testing only. Use the same key when installing updates over an existing version.
 
@@ -268,6 +268,8 @@ For 1.5.5, the local phone upload server, its English and Russian pages, uploads
 For 1.5.6, the What's new? button and the current-version window it opens, starting the local server from the header and the status change Server off → Server on, saving a 45-minute update check interval, rejection of a phone server port equal to the transfer port, saving ports 47920/47921/47930, and the Restart button appearing were checked. Core automated tests: 12/12.
 
 For 1.5.7, checked: the hint shown when clicking the IP address before starting the server, copying the correct browser link by clicking the IP after starting the server, the collapsible Advanced settings section (collapsed by default; inside are the update check interval and ports with defaults 360 minutes, 47820, 47821, 47830), and the platform availability table in README. Core automated tests: 12/12.
+
+For 1.5.8, checked: automatic opening of the QR code window when starting the server from the header and from Settings, the full link shown under the QR code, copying that link by clicking it (the clipboard was restored after the check), reopening the window by clicking the IP address after closing, and keeping the server running. Core automated tests: 12/12.
 
 ## License
 

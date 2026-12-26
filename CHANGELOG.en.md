@@ -4,6 +4,19 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.8] — 2026-12-26
+
+### Added
+
+- **QR code window when starting the local server.** Starting the server from the header or from Settings opens a window with a QR code for scanning with a phone camera. The full browser link is shown under the QR code; clicking it copies the link. After closing, the window can be reopened by clicking the IP address in the header. Copying the link from the hover tooltip of the server button remains available.
+- The Windows app uses the `QRCoder` NuGet package to generate QR codes.
+
+### Changed
+
+- Clicking the IP address in the header now opens the QR code window (when the server is running) instead of copying the link directly.
+- README, DETAILS, and the Windows quick guide now describe the QR window and reopening by IP.
+- The Android version was not changed and remains 1.5.5; all 1.5.8 changes are Windows-only and documentation-related.
+
 ## [1.5.7] — 2026-12-26
 
 ### Changed

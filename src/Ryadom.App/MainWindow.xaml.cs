@@ -1329,8 +1329,8 @@ public partial class MainWindow : Window
         MyDeviceIpButton.Foreground = (Brush)FindResource(running ? "AccentBrush" : "MutedBrush");
         MyDeviceIpButton.Cursor = running ? Cursors.Hand : Cursors.Arrow;
         MyDeviceIpButton.ToolTip = Loc.T(running
-            ? "Нажмите, чтобы скопировать ссылку для браузера."
-            : "Запустите локальный сервер, чтобы скопировать ссылку для браузера.");
+            ? "Открыть QR-код и ссылку для телефона."
+            : "Запустите локальный сервер, чтобы открыть ссылку для телефона.");
     }
 
     private ToolTip BuildPhoneServerToolTip()
@@ -1410,7 +1410,19 @@ public partial class MainWindow : Window
             return;
         }
 
-        CopyPhoneServerUrl();
+        ShowPhoneQrWindow();
+    }
+
+    private void ShowPhoneQrWindow()
+    {
+        var url = _phoneServer?.Url;
+        if (_phoneServer?.IsRunning != true || string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
+        var window = new PhoneQrWindow(url) { Owner = this };
+        window.ShowDialog();
     }
 
     private void PhoneServerButton_Click(object sender, RoutedEventArgs e)
@@ -1421,6 +1433,7 @@ public partial class MainWindow : Window
         }
 
         var wasRunning = _phoneServer.IsRunning;
+        var started = false;
         try
         {
             if (wasRunning)
@@ -1430,6 +1443,7 @@ public partial class MainWindow : Window
             else
             {
                 _phoneServer.Start();
+                started = _phoneServer.IsRunning;
             }
         }
         catch (Exception ex)
@@ -1439,6 +1453,10 @@ public partial class MainWindow : Window
         }
 
         RefreshPhoneServerHeader();
+        if (started)
+        {
+            ShowPhoneQrWindow();
+        }
     }
 
     private void WhatsNewButton_Click(object sender, RoutedEventArgs e)
