@@ -33,7 +33,7 @@ No app installation is needed on iPhone or iPad: on the Windows computer start t
 
 **Windows**
 
-1. Download `Ryadom-1.5.8.1-win-x64.zip` or `Ryadom.exe` from [Releases](https://github.com/yaxera/Ryadom-App/releases/latest).
+1. Download `Ryadom-1.5.8.2-win-x64.zip` or `Ryadom.exe` from [Releases](https://github.com/yaxera/Ryadom-App/releases/latest).
 2. Run the app on two or more devices on the same network — .NET does not need to be installed.
 3. On first launch allow access for **private networks**, choose a language, and drag files into the window.
 4. If devices cannot see each other, run `Allow-Firewall.cmd` (administrator rights required) or allow `Ryadom.exe` through Windows Firewall for private networks.

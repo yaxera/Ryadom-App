@@ -1,5 +1,5 @@
 RYADOM — files over local network
-Version 1.5.8.1 · Windows 10/11 x64
+Version 1.5.8.2 · Windows 10/11 x64
 ============================================================
 
 WHAT IT IS

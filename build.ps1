@@ -57,7 +57,7 @@ try {
 
     if (-not $NoZip) {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $zip = Join-Path $dist 'Ryadom-1.5.8.1-win-x64.zip'
+        $zip = Join-Path $dist 'Ryadom-1.5.8.2-win-x64.zip'
         if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
         [IO.Compression.ZipFile]::CreateFromDirectory(
             $packageDir,
@@ -68,7 +68,7 @@ try {
 
     $sizeMb = [math]::Round((Get-Item -LiteralPath $publishedExe).Length / 1MB, 1)
     Remove-Item -LiteralPath $publishDir -Recurse -Force
-    Write-Host "Ready: dist\Ryadom.exe ($sizeMb MB), dist\Ryadom\, dist\Ryadom-1.5.8.1-win-x64.zip" -ForegroundColor Green
+    Write-Host "Ready: dist\Ryadom.exe ($sizeMb MB), dist\Ryadom\, dist\Ryadom-1.5.8.2-win-x64.zip" -ForegroundColor Green
 }
 finally {
     Pop-Location

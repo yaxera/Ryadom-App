@@ -44,7 +44,7 @@ No app installation is needed on iPhone or iPad: on the Windows computer start t
 
 ## Quick start
 
-1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.8.1-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.5-android.apk`.
+1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.8.2-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.5-android.apk`.
 2. Run `Ryadom.exe` on two or more computers on the same local network. No installer extraction is needed: `Ryadom.exe` is self-contained and does not require .NET to be installed.
 3. On first launch Windows may ask for network access. Allow access for **private networks**.
 4. Drag files or folders into the send area, choose the computer that appears, and click **Send**.
@@ -130,6 +130,8 @@ The same server can be started and stopped with the button in the main-window he
 
 The app queries the public GitHub API (`repos/yaxera/Ryadom-App/releases/latest`) at startup (after 1.5 seconds) and then at the chosen interval; by default every 360 minutes (6 hours). Drafts and pre-releases are ignored. Numeric versions from tags (`vX.Y.Z`; four-part tags like `v1.5.8.1` are supported too) are compared; an untagged build or an older version is not considered an update. If GitHub is unavailable, the app keeps working normally, and the check result is visible in Settings.
 
+**Important for older versions.** Versions 1.5.8 and earlier cannot compare four-part tags (`v1.5.8.1`, `v1.5.8.2`) — they drop the last component and do not see such updates. To move from them, install 1.5.8.2 manually from GitHub once; starting with version 1.5.8.1, four-part update checking works.
+
 ![Update and closing behavior settings](docs/screenshot-updates.png)
 
 - **Check interval.** In Windows Settings, the collapsible Advanced settings section lets you set how often to check for updates in minutes: a whole number from 1 to 10080. The default is 360 minutes; the value is saved in `config.json` and is applied to the scheduler immediately after saving.
@@ -144,7 +146,7 @@ The app queries the public GitHub API (`repos/yaxera/Ryadom-App/releases/latest`
 
 ![Close window prompt](docs/screenshot-tray.png)
 
-A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.8.1 release is prepared this way; the Android APK remains version 1.5.5. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top. The release description lists what was actually done and changed. Exception: release 1.5.8.1 is labeled “Minor changes” at the user's request; starting with the next release, actual changes are listed again even without a separate reminder.
+A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.8.2 release is prepared this way; the Android APK remains version 1.5.5. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top. The release description lists what was actually done and changed. Exception: release 1.5.8.1 is labeled “Minor changes” at the user's request; starting with the next release, actual changes are listed again even without a separate reminder.
 
 ![Update installation method chooser](docs/screenshot-update-choice.png)
 
@@ -206,7 +208,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 ```
 
-`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.8.1-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
+`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.8.2-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
 
 `build-android.ps1` builds `net9.0-android` and copies the signed APK to `dist\Ryadom-1.5.5-android.apk`. It expects Android SDK at `C:\Android\Sdk` and JDK at `C:\Android\jdk` (override with `-SdkDirectory` and `-JdkDirectory`). The signing key defaults to `%USERPROFILE%\.android\ryadom-release.keystore`, and the password is read from `RYADOM_ANDROID_KEYSTORE_PASSWORD` or from `ryadom-release-password.txt` next to the key. The private key and password are not part of the repository; without them the script builds a debug-signed APK suitable for testing only. Use the same key when installing updates over an existing version.
 

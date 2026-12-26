@@ -4,6 +4,14 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.8.2] — 2026-12-26
+
+### Changed
+
+- Minor changes; rebuild of the Windows version with support for four-part versions (`1.5.8.1`, `1.5.8.2`).
+- Old versions 1.5.8 and earlier cannot compare four-part tags and do not see 1.5.8.x updates. To move from them to 1.5.8.2, download and install the build manually from GitHub once; after that, update checking works.
+- The Android version was not changed and remains 1.5.5.
+
 ## [1.5.8.1] — 2026-12-26
 
 ### Added
