@@ -2,7 +2,7 @@
 
 Простое приложение для Windows, чтобы передавать файлы и папки между компьютерами по локальной сети — без облака, аккаунтов и интернета.
 
-[Скачать последний релиз](https://github.com/yaxera/DragDropper/releases/latest) · [Исходный код](https://github.com/yaxera/DragDropper)
+[Скачать последний релиз](https://github.com/yaxera/Ryadom-App/releases/latest) · [Исходный код](https://github.com/yaxera/Ryadom-App)
 
 ![Главное окно приложения «Рядом»](docs/screenshot-main.png)
 
@@ -21,7 +21,7 @@
 
 ## Быстрый старт
 
-1. Скачайте готовую сборку из [GitHub Releases](https://github.com/yaxera/DragDropper/releases/latest): архив `Ryadom-1.0-win-x64.zip` или отдельный `Ryadom.exe`.
+1. Скачайте готовую сборку из [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): архив `Ryadom-1.0-win-x64.zip` или отдельный `Ryadom.exe`.
 2. Запустите `Ryadom.exe` на двух (и более) компьютерах в одной локальной сети. Распаковывать установщик не нужно: `Ryadom.exe` самодостаточен, .NET устанавливать не требуется.
 3. При первом запуске Windows может спросить о доступе к сети. Разрешите доступ для **частных сетей**.
 4. Перетащите файлы или папки в область отправки, выберите появившийся компьютер и нажмите **«Отправить»**.
@@ -86,6 +86,10 @@
 Нужны Windows 10/11 x64 и .NET SDK 8 или 9. Все зависимости — из стандартной библиотеки .NET; внешние NuGet-пакеты не используются.
 
 ```powershell
+# Получить исходники
+git clone https://github.com/yaxera/Ryadom-App.git
+cd Ryadom-App
+
 # Собрать и запустить приложение из исходников
 dotnet run --project .\src\Ryadom.App\Ryadom.App.csproj -c Release
 
