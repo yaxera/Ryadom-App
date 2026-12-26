@@ -277,6 +277,8 @@ For 1.5.8, checked: automatic opening of the QR code window when starting the se
 
 For 1.5.8.1, the three update modes were checked against a local test release API: the chooser with three options, selecting On button, automatic download and SHA-256 verification with an Update now button appearing and no automatic installation, saving the `promptToInstall` mode in `config.json`, three options in Settings, and switching back to Manual with the Update button and the GitHub link. Parsing and displaying the four-part version `1.5.8.1` were also checked. Core automated tests: 12/12.
 
+For 1.5.8.2, real update checking via the GitHub API was verified: installed version 1.5.8.1 finds 1.5.8.2 and shows the update banner, while installed 1.5.8 reports “The latest version is installed” because its old parser drops the fourth component. Moving from 1.5.8 and earlier requires a one-time manual installation of 1.5.8.2; after that, update checking works. Core automated tests: 12/12.
+
 ## License
 
 The project is distributed under the [MIT](LICENSE) license.
