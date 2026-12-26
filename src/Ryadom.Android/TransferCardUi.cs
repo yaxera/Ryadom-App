@@ -160,7 +160,7 @@ internal sealed class TransferCardUi
                 : $"{(snapshot.Direction == TransferDirection.Outgoing ? "Отправка" : "Приём")}… {Math.Floor(percent):0}%",
             TransferStatus.Completed => snapshot.Direction == TransferDirection.Outgoing
                 ? $"Доставлено · {Ui.Time(snapshot.UpdatedAtUtc)}"
-                : $"Сохранено в «Загрузки / Рядом» · {Ui.Time(snapshot.UpdatedAtUtc)}",
+                : $"Сохранено · {Ui.Time(snapshot.UpdatedAtUtc)}",
             TransferStatus.Declined => snapshot.Message ?? "Отклонено",
             TransferStatus.Canceled => snapshot.Message ?? "Отменено",
             TransferStatus.Failed => snapshot.Message ?? "Ошибка передачи",

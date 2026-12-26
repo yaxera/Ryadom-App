@@ -26,6 +26,7 @@ public sealed class MainActivity : Activity
     private const int PickFilesRequest = 1001;
     private const int PickFolderRequest = 1002;
     private const int NotificationPermissionRequest = 1003;
+    private const int PickReceiveFolderRequest = 1004;
     private const int MaxFilesPerTransfer = 20_000;
     private static bool _isVisible;
     public static bool IsVisible => _isVisible;
@@ -54,6 +55,10 @@ public sealed class MainActivity : Activity
     private string? _selectedPeerId;
     private bool _busyStaging;
     private bool _offerDialogOpen;
+    private bool _destinationDialogOpen;
+    private OfferRequest? _offerAwaitingDestination;
+    private bool _offerRemember;
+    private string? _startupError;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -91,6 +96,7 @@ public sealed class MainActivity : Activity
         }
         catch (Exception ex)
         {
+            _startupError = ex.Message;
             Toast.MakeText(this, "Не удалось запустить приём файлов: " + ex.Message, ToastLength.Long)?.Show();
         }
 
@@ -547,7 +553,10 @@ public sealed class MainActivity : Activity
             var text = Ui.Column(this);
             empty.AddView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
             text.AddView(Ui.Text(this, "Пока никого нет рядом", 14f, Ui.Ink, bold: true));
-            var hint = Ui.Text(this, "Откройте «Рядом» на другом устройстве в этой же сети — оно появится здесь само.", 11.5f, Ui.Muted);
+            var hintText = string.IsNullOrWhiteSpace(_startupError)
+                ? "Откройте «Рядом» на другом устройстве в этой же сети — оно появится здесь само. Если компьютер не появляется, разрешите Ryadom в брандмауэре Windows для частной сети."
+                : "Не удалось запустить поиск в сети: " + _startupError + " Перезапустите приложение; если ошибка повторится, проверьте доступ к локальной сети.";
+            var hint = Ui.Text(this, hintText, 11.5f, Ui.Muted);
             hint.SetLineSpacing(0, 1.1f);
             var hintParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
@@ -893,6 +902,20 @@ public sealed class MainActivity : Activity
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode == PickReceiveFolderRequest)
+        {
+            if (resultCode != Result.Ok || data?.Data is null)
+            {
+                _offerAwaitingDestination = null;
+                _destinationDialogOpen = false;
+                ShowNextPendingOffer();
+                return;
+            }
+
+            HandleReceiveFolderPicked(data);
+            return;
+        }
+
         if (resultCode != Result.Ok || data is null)
         {
             return;
@@ -1374,7 +1397,7 @@ public sealed class MainActivity : Activity
 
     private void ShowNextPendingOffer()
     {
-        if (!_isVisible || _offerDialogOpen || _session is null || IsFinishing || IsDestroyed)
+        if (!_isVisible || _offerDialogOpen || _destinationDialogOpen || _session is null || IsFinishing || IsDestroyed)
         {
             return;
         }
@@ -1475,6 +1498,7 @@ public sealed class MainActivity : Activity
         view.AddView(remember, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         var hint = Ui.Text(this, "Доверие можно отозвать в настройках. Пустые папки не передаются.", 11.5f, Ui.Muted);
+        hint.Text = "После нажатия «Принять» можно выбрать папку для сохранения. Пустые папки не передаются.";
         hint.SetLineSpacing(0, 1.1f);
         view.AddView(hint, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
@@ -1483,6 +1507,8 @@ public sealed class MainActivity : Activity
             BottomMargin = Ui.Dp(this, 10)
         });
 
+        var proceedToDestination = false;
+        var rememberValue = false;
         var builder = new AlertDialog.Builder(this)
             .SetView(view)
             .SetNegativeButton("Отклонить", (_, _) =>
@@ -1491,25 +1517,188 @@ public sealed class MainActivity : Activity
             })
             .SetPositiveButton("Принять", (_, _) =>
             {
-                var ok = _session?.Coordinator.RespondToOffer(offer.TransferId, true, remember.Checked) == true;
-                if (!ok)
-                {
-                    Toast.MakeText(this, "Запрос уже неактуален.", ToastLength.Short)?.Show();
-                }
+                proceedToDestination = true;
+                rememberValue = remember.Checked;
             });
         var dialog = builder.Create();
         dialog.SetCanceledOnTouchOutside(false);
         dialog.SetOnDismissListener(new DismissListener(() =>
         {
             _offerDialogOpen = false;
-            _session?.RemovePendingOffer(offer.TransferId);
-            ShowNextPendingOffer();
+            if (proceedToDestination)
+            {
+                ShowSaveDestinationDialog(offer, rememberValue);
+            }
+            else
+            {
+                _session?.RemovePendingOffer(offer.TransferId);
+                ShowNextPendingOffer();
+            }
         }));
         dialog.SetOnCancelListener(new CancelListener(() =>
         {
             _session?.Coordinator.RespondToOffer(offer.TransferId, false, false);
         }));
         dialog.Show();
+    }
+
+    private void ShowSaveDestinationDialog(OfferRequest offer, bool remember)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        var labels = new List<string> { "Загрузки / Ryadom" };
+        var savedUri = _session.SavedReceiveTreeUri;
+        var savedName = _session.SavedReceiveTreeName;
+        var hasSaved = !string.IsNullOrWhiteSpace(savedUri);
+        if (hasSaved)
+        {
+            labels.Add($"Сохранённая папка: {(string.IsNullOrWhiteSpace(savedName) ? "Выбранная папка" : savedName)}");
+        }
+
+        labels.Add("Выбрать другую папку…");
+        var handled = false;
+        _destinationDialogOpen = true;
+        var builder = new AlertDialog.Builder(this)
+            .SetTitle("Куда сохранить файлы?")
+            .SetItems(labels.ToArray(), (_, e) =>
+            {
+                handled = true;
+                var choice = e.Which;
+                if (choice == 0)
+                {
+                    CompleteOfferAccept(offer, remember, null, null);
+                    return;
+                }
+
+                if (hasSaved && choice == 1)
+                {
+                    CompleteOfferAccept(offer, remember, savedUri, savedName);
+                    return;
+                }
+
+                _offerAwaitingDestination = offer;
+                _offerRemember = remember;
+                LaunchReceiveFolderPicker();
+            });
+        var dialog = builder.Create();
+        dialog.SetOnDismissListener(new DismissListener(() =>
+        {
+            if (!handled && _offerAwaitingDestination is null)
+            {
+                _destinationDialogOpen = false;
+                ShowNextPendingOffer();
+            }
+        }));
+        dialog.Show();
+    }
+
+    private void LaunchReceiveFolderPicker()
+    {
+        try
+        {
+            var intent = new Intent(Intent.ActionOpenDocumentTree);
+            intent.AddFlags(
+                ActivityFlags.GrantReadUriPermission |
+                ActivityFlags.GrantWriteUriPermission |
+                ActivityFlags.GrantPersistableUriPermission);
+            StartActivityForResult(intent, PickReceiveFolderRequest);
+        }
+        catch (Exception ex)
+        {
+            _offerAwaitingDestination = null;
+            _destinationDialogOpen = false;
+            Toast.MakeText(this, "Не удалось открыть выбор папки: " + ex.Message, ToastLength.Long)?.Show();
+            ShowNextPendingOffer();
+        }
+    }
+
+    private void HandleReceiveFolderPicked(Intent data)
+    {
+        var treeUri = data.Data;
+        if (treeUri is null || _session is null)
+        {
+            _offerAwaitingDestination = null;
+            _destinationDialogOpen = false;
+            ShowNextPendingOffer();
+            return;
+        }
+
+        try
+        {
+            var takeFlags = data.Flags & (ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission);
+            try
+            {
+                ContentResolver?.TakePersistableUriPermission(treeUri, takeFlags);
+            }
+            catch (Exception ex)
+            {
+                Toast.MakeText(this, "Не удалось закрепить доступ к папке: " + ex.Message, ToastLength.Long)?.Show();
+            }
+
+            var rootDocumentId = DocumentsContract.GetTreeDocumentId(treeUri);
+            var rootDocumentUri = rootDocumentId is null
+                ? null
+                : DocumentsContract.BuildDocumentUriUsingTree(treeUri, rootDocumentId);
+            var folderName = rootDocumentUri is null ? null : QueryDisplayName(rootDocumentUri);
+            if (string.IsNullOrWhiteSpace(folderName))
+            {
+                folderName = "Выбранная папка";
+            }
+
+            folderName = folderName.Trim();
+            if (folderName.Length > 60)
+            {
+                folderName = folderName[..60];
+            }
+
+            _session.SaveReceiveTree(treeUri.ToString()!, folderName);
+            var offer = _offerAwaitingDestination;
+            var remember = _offerRemember;
+            _offerAwaitingDestination = null;
+            _offerRemember = false;
+            if (offer is null)
+            {
+                _destinationDialogOpen = false;
+                ShowNextPendingOffer();
+                return;
+            }
+
+            CompleteOfferAccept(offer, remember, treeUri.ToString(), folderName);
+        }
+        catch (Exception ex)
+        {
+            _offerAwaitingDestination = null;
+            _offerRemember = false;
+            _destinationDialogOpen = false;
+            Toast.MakeText(this, "Не удалось использовать выбранную папку: " + ex.Message, ToastLength.Long)?.Show();
+            ShowNextPendingOffer();
+        }
+    }
+
+    private void CompleteOfferAccept(OfferRequest offer, bool remember, string? destinationUri, string? destinationName)
+    {
+        if (_session is null)
+        {
+            _destinationDialogOpen = false;
+            return;
+        }
+
+        _destinationDialogOpen = false;
+        _offerAwaitingDestination = null;
+        _offerRemember = false;
+        var ok = destinationUri is null
+            ? _session.AcceptOffer(offer.TransferId, remember)
+            : _session.AcceptOffer(offer.TransferId, remember, destinationUri, destinationName);
+        if (!ok)
+        {
+            Toast.MakeText(this, "Запрос уже неактуален.", ToastLength.Short)?.Show();
+        }
+
+        _session.RemovePendingOffer(offer.TransferId);
+        ShowNextPendingOffer();
     }
 
     private sealed class DismissListener : Java.Lang.Object, IDialogInterfaceOnDismissListener

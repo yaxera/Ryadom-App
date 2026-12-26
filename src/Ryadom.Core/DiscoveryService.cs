@@ -69,7 +69,12 @@ public sealed class DiscoveryService : IDisposable
         try
         {
             _udp = new UdpClient(AddressFamily.InterNetwork);
-            _udp.Client.ExclusiveAddressUse = true;
+            if (OperatingSystem.IsWindows())
+            {
+                // SO_EXCLUSIVEADDRUSE is Windows-specific and throws on Android.
+                // One Android session owns a single UdpClient, so it is not needed there.
+                _udp.Client.ExclusiveAddressUse = true;
+            }
             _udp.Client.Bind(new IPEndPoint(IPAddress.Any, _udpPort));
             _udp.EnableBroadcast = true;
             _started = true;
@@ -313,27 +318,55 @@ public sealed class DiscoveryService : IDisposable
 
                 foreach (var unicast in properties.UnicastAddresses)
                 {
-                    if (unicast.Address.AddressFamily != AddressFamily.InterNetwork || unicast.IPv4Mask is null)
+                    if (unicast.Address.AddressFamily != AddressFamily.InterNetwork)
                     {
                         continue;
                     }
 
                     var addressBytes = unicast.Address.GetAddressBytes();
-                    var maskBytes = unicast.IPv4Mask.GetAddressBytes();
                     var broadcastBytes = new byte[4];
-                    var allOnes = 0;
-                    for (var i = 0; i < 4; i++)
+                    IPAddress? mask = null;
+                    try
                     {
-                        broadcastBytes[i] = (byte)(addressBytes[i] | (byte)~maskBytes[i]);
-                        if (maskBytes[i] == 255)
-                        {
-                            allOnes++;
-                        }
+                        mask = unicast.IPv4Mask;
+                    }
+                    catch
+                    {
+                        // Some Android builds do not expose a subnet mask through NetworkInterface.
                     }
 
-                    if (allOnes == 4)
+                    if (mask is null)
                     {
-                        continue; // /32 point-to-point or VPN interface
+                        if (!OperatingSystem.IsAndroid())
+                        {
+                            continue;
+                        }
+
+                        // Android may not expose the IPv4 mask. Home Wi-Fi networks are
+                        // almost always /24; try that directed broadcast in addition to
+                        // the limited 255.255.255.255 target added above.
+                        broadcastBytes[0] = addressBytes[0];
+                        broadcastBytes[1] = addressBytes[1];
+                        broadcastBytes[2] = addressBytes[2];
+                        broadcastBytes[3] = 255;
+                    }
+                    else
+                    {
+                        var maskBytes = mask.GetAddressBytes();
+                        var allOnes = 0;
+                        for (var i = 0; i < 4; i++)
+                        {
+                            broadcastBytes[i] = (byte)(addressBytes[i] | (byte)~maskBytes[i]);
+                            if (maskBytes[i] == 255)
+                            {
+                                allOnes++;
+                            }
+                        }
+
+                        if (allOnes == 4)
+                        {
+                            continue; // /32 point-to-point or VPN interface
+                        }
                     }
 
                     var broadcast = new IPAddress(broadcastBytes);

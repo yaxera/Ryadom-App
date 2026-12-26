@@ -4,6 +4,14 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] — 2026-12-26
+
+### Fixed
+
+- **Android: choose a folder when accepting a transfer.** After tapping Accept, a “Where to save the files?” window now offers Downloads / Ryadom, the previously chosen folder, or “Choose another folder…” via the system SAF picker. Access to the chosen folder is persisted and remembered for future transfers; folder nesting and name-conflict protection are preserved. The default remains Downloads / Ryadom.
+- **Android: computer discovery on the local network.** Removed the Windows-only `ExclusiveAddressUse` setting that could make UDP discovery fail to start on Android. When Android does not expose a subnet mask, a directed `/24` broadcast is added; if network receiving fails to start, its error is now shown in the devices list.
+- Windows and Android application versions bumped to 1.5.1; the Windows build is rebuilt with the same fixed shared `Ryadom.Core`. The Android interface remains Russian.
+
 ## [1.5.0] — 2026-12-26
 
 ### Added

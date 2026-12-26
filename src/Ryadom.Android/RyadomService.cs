@@ -226,7 +226,7 @@ public sealed class RyadomService : Service
         });
     }
 
-    private void OnExportFinished(TransferSnapshot snapshot, string? error)
+    private void OnExportFinished(TransferSnapshot snapshot, string? error, string? destinationLabel)
     {
         _handler.Post(() =>
         {
@@ -236,10 +236,11 @@ public sealed class RyadomService : Service
             }
 
             var count = snapshot.Files.Count;
-            var title = error is null ? "Файлы получены" : "Файлы получены, но не скопированы в «Загрузки»";
+            var label = string.IsNullOrWhiteSpace(destinationLabel) ? "Загрузки / Рядом" : destinationLabel;
+            var title = error is null ? "Файлы получены" : "Файлы получены, но не сохранены в выбранную папку";
             var text = error is null
-                ? $"От {snapshot.PeerName}: {Ui.FormatFiles(count)}. Сохранено в «Загрузки / Рядом»."
-                : $"От {snapshot.PeerName}: {Ui.FormatFiles(count)}. {error} Файлы можно открыть из списка передач.";
+                ? $"От {snapshot.PeerName}: {Ui.FormatFiles(count)}. Сохранено в «{label}»."
+                : $"От {snapshot.PeerName}: {Ui.FormatFiles(count)}. {error} Внутренняя копия доступна из списка передач.";
             _notifications?.Notify(
                 CompletionNotificationId,
                 BuildAlertNotification(title, text, count));
