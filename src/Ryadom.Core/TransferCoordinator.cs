@@ -24,6 +24,7 @@ public sealed class TransferCoordinator : IDisposable
         public TransferStatus Status { get; set; }
         public string? Message { get; set; }
         public string? SavedFolder { get; set; }
+        public IReadOnlyList<string> LocalFilePaths { get; set; } = Array.Empty<string>();
         public DateTimeOffset StartedAtUtc { get; init; }
         public DateTimeOffset UpdatedAtUtc { get; set; }
     }
@@ -36,6 +37,7 @@ public sealed class TransferCoordinator : IDisposable
 
     private sealed record ConsentDecision(bool Accept, bool Remember, bool TimedOut);
     private sealed record FinalFrame(string Type, string? Message, string? SavedFolder);
+    private sealed record CommitResult(string SavedFolder, IReadOnlyList<string> SavedFiles);
 
     private sealed class IntegrityException : IOException
     {
@@ -90,6 +92,7 @@ public sealed class TransferCoordinator : IDisposable
     public string ReceiveFolder { get { lock (_sync) { return _config.ReceiveFolder; } } }
     public UpdateInstallMode UpdateMode { get { lock (_sync) { return _config.UpdateMode; } } }
     public bool AlwaysMinimizeToTray { get { lock (_sync) { return _config.AlwaysMinimizeToTray; } } }
+    public bool PlayNotificationSounds { get { lock (_sync) { return _config.PlayNotificationSounds; } } }
     public int TcpPort { get { lock (_sync) { return _tcpPort; } } }
     public int UdpPort { get { lock (_sync) { return _udpPort; } } }
     public string LocalIpAddress => _localIpAddress;
@@ -259,6 +262,30 @@ public sealed class TransferCoordinator : IDisposable
             catch
             {
                 _config.AlwaysMinimizeToTray = !always;
+                throw;
+            }
+        }
+
+        RaiseConfigChanged();
+    }
+
+    public void SetPlayNotificationSounds(bool playSounds)
+    {
+        lock (_sync)
+        {
+            if (_config.PlayNotificationSounds == playSounds)
+            {
+                return;
+            }
+
+            _config.PlayNotificationSounds = playSounds;
+            try
+            {
+                _store.Save(_config);
+            }
+            catch
+            {
+                _config.PlayNotificationSounds = !playSounds;
                 throw;
             }
         }
@@ -493,6 +520,7 @@ public sealed class TransferCoordinator : IDisposable
         };
 
         var now = DateTimeOffset.UtcNow;
+        var sourcePaths = sources.Select(s => s.SourcePath).ToArray();
         var state = new TransferState
         {
             Id = id,
@@ -500,6 +528,7 @@ public sealed class TransferCoordinator : IDisposable
             PeerId = peer.Id,
             PeerName = peer.Name,
             Files = files,
+            LocalFilePaths = sourcePaths,
             TotalBytes = total,
             Status = TransferStatus.Waiting,
             StartedAtUtc = now,
@@ -515,7 +544,6 @@ public sealed class TransferCoordinator : IDisposable
         }
 
         EmitTransfer(snapshot);
-        var sourcePaths = sources.Select(s => s.SourcePath).ToArray();
 
         _ = Task.Run(async () =>
         {
@@ -1305,9 +1333,9 @@ public sealed class TransferCoordinator : IDisposable
                 UpdateProgress(transferId, total);
                 await Wire.WriteAsync(stream, new { type = "progress", bytes = total }, token).ConfigureAwait(false);
 
-                var savedFolder = CommitFiles(rootFolder, tempDir, files);
-                FinishTransfer(transferId, TransferStatus.Completed, null, savedFolder);
-                await TrySendAsync(stream, new { type = "complete", savedFolder }, token).ConfigureAwait(false);
+                var commit = CommitFiles(rootFolder, tempDir, files);
+                FinishTransfer(transferId, TransferStatus.Completed, null, commit.SavedFolder, commit.SavedFiles);
+                await TrySendAsync(stream, new { type = "complete", savedFolder = commit.SavedFolder }, token).ConfigureAwait(false);
             }
             finally
             {
@@ -1441,7 +1469,7 @@ public sealed class TransferCoordinator : IDisposable
         }
     }
 
-    private string CommitFiles(string rootFolder, string tempDir, IReadOnlyList<TransferFile> files)
+    private CommitResult CommitFiles(string rootFolder, string tempDir, IReadOnlyList<TransferFile> files)
     {
         lock (_destinationLock)
         {
@@ -1467,6 +1495,9 @@ public sealed class TransferCoordinator : IDisposable
                     File.Move(tempPath, destination);
                     moved.Add(destination);
                 }
+                return new CommitResult(
+                    Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootFolder)),
+                    moves.Select(m => m.Destination).ToList());
             }
             catch
             {
@@ -1484,8 +1515,6 @@ public sealed class TransferCoordinator : IDisposable
                 throw;
             }
         }
-
-        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootFolder));
     }
 
     private static string ResolveDestination(string rootFolder, string relativePath, HashSet<string> reserved)
@@ -1680,7 +1709,8 @@ public sealed class TransferCoordinator : IDisposable
         state.Message,
         state.SavedFolder,
         state.StartedAtUtc,
-        state.UpdatedAtUtc);
+        state.UpdatedAtUtc,
+        state.LocalFilePaths);
 
     private void EmitTransfer(TransferSnapshot? snapshot)
     {
@@ -1740,7 +1770,8 @@ public sealed class TransferCoordinator : IDisposable
         string id,
         TransferStatus status,
         string? message = null,
-        string? savedFolder = null)
+        string? savedFolder = null,
+        IReadOnlyList<string>? localFilePaths = null)
     {
         TransferSnapshot? snapshot = null;
         lock (_sync)
@@ -1755,6 +1786,11 @@ public sealed class TransferCoordinator : IDisposable
             if (!string.IsNullOrEmpty(savedFolder))
             {
                 state.SavedFolder = savedFolder;
+            }
+
+            if (localFilePaths is not null)
+            {
+                state.LocalFilePaths = localFilePaths;
             }
 
             if (status == TransferStatus.Completed)

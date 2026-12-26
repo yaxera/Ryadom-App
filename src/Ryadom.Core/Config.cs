@@ -19,6 +19,7 @@ public sealed class AppConfig
     public List<TrustedDevice> TrustedDevices { get; set; } = new();
     public UpdateInstallMode UpdateMode { get; set; } = UpdateInstallMode.Manual;
     public bool AlwaysMinimizeToTray { get; set; }
+    public bool PlayNotificationSounds { get; set; } = true;
 }
 
 public sealed class CoordinatorOptions

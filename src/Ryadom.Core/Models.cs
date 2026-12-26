@@ -64,7 +64,8 @@ public sealed record TransferSnapshot(
     string? Message,
     string? SavedFolder,
     DateTimeOffset StartedAtUtc,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    IReadOnlyList<string>? LocalFilePaths = null);
 
 public sealed record OfferRequest(
     string TransferId,

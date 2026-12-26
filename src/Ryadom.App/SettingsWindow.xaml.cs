@@ -31,6 +31,7 @@ public partial class SettingsWindow : Window
         RebuildRows(coordinator.GetPeers());
         UpdateTrustedSummary();
         RefreshTraySetting();
+        RefreshSoundSetting();
         RefreshUpdateSettings();
         _loading = false;
 
@@ -73,6 +74,7 @@ public partial class SettingsWindow : Window
             RefreshFolderText();
             UpdateTrustedSummary();
             RefreshTraySetting();
+            RefreshSoundSetting();
             RefreshUpdateSettings();
         });
 
@@ -83,6 +85,14 @@ public partial class SettingsWindow : Window
         var previous = _loading;
         _loading = true;
         TrayAlwaysCheck.IsChecked = _coordinator.AlwaysMinimizeToTray;
+        _loading = previous;
+    }
+
+    private void RefreshSoundSetting()
+    {
+        var previous = _loading;
+        _loading = true;
+        SoundsCheck.IsChecked = _coordinator.PlayNotificationSounds;
         _loading = previous;
     }
 
@@ -177,6 +187,32 @@ public partial class SettingsWindow : Window
             RefreshTraySetting();
             TrayErrorText.Text = "Не удалось сохранить настройку трея: " + ex.Message;
             TrayErrorText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void Sounds_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        var desired = SoundsCheck.IsChecked == true;
+        if (desired == _coordinator.PlayNotificationSounds)
+        {
+            return;
+        }
+
+        SoundsErrorText.Visibility = Visibility.Collapsed;
+        try
+        {
+            _coordinator.SetPlayNotificationSounds(desired);
+        }
+        catch (Exception ex)
+        {
+            RefreshSoundSetting();
+            SoundsErrorText.Text = "Не удалось сохранить настройку звуков: " + ex.Message;
+            SoundsErrorText.Visibility = Visibility.Visible;
         }
     }
 

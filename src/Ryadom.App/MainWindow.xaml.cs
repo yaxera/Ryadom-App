@@ -75,12 +75,14 @@ public partial class MainWindow : Window
     private readonly TransferCoordinator _coordinator;
     private readonly UpdateManager _updateManager;
     private readonly TrayIconHost _tray;
+    private readonly SoundService _soundService;
     private readonly ObservableCollection<PeerVm> _peers = new();
     private readonly ObservableCollection<TransferVm> _transfers = new();
     private readonly ObservableCollection<StagedItemVm> _staged = new();
     private readonly Dictionary<string, TransferVm> _transferIndex = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<StagedGroup> _stagedGroups = new();
     private readonly Queue<OfferRequest> _offerQueue = new();
+    private readonly HashSet<string> _soundedTransfers = new(StringComparer.OrdinalIgnoreCase);
     private bool _suppressSelectionEvents;
     private bool _isAdding;
     private bool _isClosing;
@@ -99,6 +101,7 @@ public partial class MainWindow : Window
         _updateManager = updateManager;
         InitializeComponent();
         IsVisibleChanged += MainWindow_IsVisibleChanged;
+        _soundService = new SoundService();
 
         StagedList.ItemsSource = _staged;
         RecipientsList.ItemsSource = _peers;
@@ -294,6 +297,7 @@ public partial class MainWindow : Window
         _noticeCts?.Cancel();
         _updateManager.StateChanged -= UpdateManager_StateChanged;
         Application.Current.SessionEnding -= App_SessionEnding;
+        _soundService.Dispose();
         _tray.Dispose();
         _windowSource?.RemoveHook(WindowMessageHook);
         _windowSource = null;
@@ -850,6 +854,15 @@ public partial class MainWindow : Window
             }
         }
 
+        if (snapshot.Status == TransferStatus.Completed &&
+            _soundedTransfers.Add(snapshot.Id) &&
+            _coordinator.PlayNotificationSounds)
+        {
+            _soundService.Play(snapshot.Direction == TransferDirection.Outgoing
+                ? SoundCue.Sent
+                : SoundCue.Received);
+        }
+
         UpdateTransfersChrome();
     }
 
@@ -871,10 +884,74 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OpenTransferFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: TransferFileLinkVm link })
+        {
+            OpenLocalFile(link.FullPath);
+        }
+    }
+
+    private void OpenTransferFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: TransferVm vm } || string.IsNullOrWhiteSpace(vm.OpenFolderPath))
+        {
+            return;
+        }
+
+        var folder = vm.OpenFolderPath;
+        try
+        {
+            if (!Directory.Exists(folder))
+            {
+                ShowNotice("Папка с файлами не найдена — возможно, её переместили или удалили.", NoticeKind.Warning, 6);
+                return;
+            }
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{folder}\"",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            ShowNotice("Не удалось открыть папку: " + ex.Message, NoticeKind.Error, 7);
+        }
+    }
+
+    private void OpenLocalFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                ShowNotice("Файл не найден — возможно, его переместили или удалили.", NoticeKind.Warning, 6);
+                return;
+            }
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = path,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            ShowNotice("Не удалось открыть файл: " + ex.Message, NoticeKind.Error, 7);
+        }
+    }
+
     // ----- Incoming offers ------------------------------------------------
 
     private void EnqueueOffer(OfferRequest request)
     {
+        if (_coordinator.PlayNotificationSounds)
+        {
+            _soundService.Play(SoundCue.IncomingRequest);
+        }
+
         _offerQueue.Enqueue(request);
         PumpOffers();
     }
@@ -892,6 +969,11 @@ public partial class MainWindow : Window
             while (_offerQueue.Count > 0 && !_isClosing)
             {
                 var request = _offerQueue.Dequeue();
+                if (!IsVisible)
+                {
+                    ShowFromTray();
+                }
+
                 var dialog = new OfferWindow(request, _coordinator.ReceiveFolder) { Owner = this };
                 var accepted = false;
                 var remember = false;

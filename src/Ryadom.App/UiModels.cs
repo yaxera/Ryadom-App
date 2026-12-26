@@ -128,8 +128,21 @@ public sealed class PeerSettingsVm : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
+public sealed class TransferFileLinkVm
+{
+    public TransferFileLinkVm(string displayName, string fullPath)
+    {
+        DisplayName = displayName;
+        FullPath = fullPath;
+    }
+
+    public string DisplayName { get; }
+    public string FullPath { get; }
+}
+
 public sealed class TransferVm : INotifyPropertyChanged
 {
+    private const int MaxVisibleFileLinks = 6;
     private TransferSnapshot _snapshot;
 
     public TransferVm(TransferSnapshot snapshot)
@@ -139,10 +152,72 @@ public sealed class TransferVm : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public string Id => _snapshot.Id;
+    public TransferStatus Status => _snapshot.Status;
     public DateTimeOffset StartedAtUtc => _snapshot.StartedAtUtc;
     public DateTimeOffset UpdatedAtUtc => _snapshot.UpdatedAtUtc;
     public bool IsActive => _snapshot.Status is TransferStatus.Waiting or TransferStatus.Active;
     public bool ShowProgress => IsActive;
+    public bool ShowTitle => !(FileLinks.Count == 1 && _snapshot.Files.Count == 1 && _snapshot.Status == TransferStatus.Completed);
+
+    public IReadOnlyList<TransferFileLinkVm> FileLinks
+    {
+        get
+        {
+            if (_snapshot.Status != TransferStatus.Completed)
+            {
+                return Array.Empty<TransferFileLinkVm>();
+            }
+
+            var localPaths = _snapshot.LocalFilePaths ?? Array.Empty<string>();
+            var links = new List<TransferFileLinkVm>();
+            for (var i = 0; i < _snapshot.Files.Count && i < localPaths.Count && links.Count < MaxVisibleFileLinks; i++)
+            {
+                if (string.IsNullOrWhiteSpace(localPaths[i]))
+                {
+                    continue;
+                }
+
+                links.Add(new TransferFileLinkVm(
+                    _snapshot.Files[i].RelativePath.Replace("/", " › "),
+                    localPaths[i]));
+            }
+
+            return links;
+        }
+    }
+
+    public bool HasFileLinks => FileLinks.Count > 0;
+    public bool HasMoreFileLinks => (_snapshot.LocalFilePaths?.Count ?? 0) > FileLinks.Count;
+
+    public string MoreFilesText
+    {
+        get
+        {
+            var count = Math.Max(0, (_snapshot.LocalFilePaths?.Count ?? 0) - FileLinks.Count);
+            return count > 0 ? $"и ещё {count} {UiText.Files(count)}" : "";
+        }
+    }
+
+    public string? OpenFolderPath
+    {
+        get
+        {
+            if (_snapshot.Status != TransferStatus.Completed)
+            {
+                return null;
+            }
+
+            if (_snapshot.Direction == TransferDirection.Incoming)
+            {
+                return _snapshot.SavedFolder;
+            }
+
+            var first = _snapshot.LocalFilePaths?.FirstOrDefault();
+            return string.IsNullOrWhiteSpace(first) ? null : Path.GetDirectoryName(first);
+        }
+    }
+
+    public bool ShowOpenFolder => HasMoreFileLinks && !string.IsNullOrWhiteSpace(OpenFolderPath);
 
     public bool CanCancel =>
         _snapshot.Status == TransferStatus.Active ||

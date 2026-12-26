@@ -125,6 +125,7 @@ internal static class Program
         Equal("Мой ПК", cleaned, "очистка имени");
         Equal(UpdateInstallMode.Manual, first.UpdateMode, "режим обновлений по умолчанию — ручной");
         Assert(!first.AlwaysMinimizeToTray, "сворачивание в трей по умолчанию выключено");
+        Assert(first.PlayNotificationSounds, "звуковые уведомления включены по умолчанию");
         return Task.CompletedTask;
     }
 
@@ -137,9 +138,11 @@ internal static class Program
         {
             coordinator.SetUpdateMode(UpdateInstallMode.Automatic);
             coordinator.SetAlwaysMinimizeToTray(true);
+            coordinator.SetPlayNotificationSounds(false);
             var json = File.ReadAllText(store.ConfigPath, Encoding.UTF8);
             Assert(json.Contains("\"updateMode\": \"automatic\"", StringComparison.Ordinal), "режим обновлений сохраняется строкой в JSON");
             Assert(json.Contains("\"alwaysMinimizeToTray\": true", StringComparison.Ordinal), "настройка трея сохраняется в JSON");
+            Assert(json.Contains("\"playNotificationSounds\": false", StringComparison.Ordinal), "настройка звуков сохраняется в JSON");
         }
         finally
         {
@@ -151,8 +154,11 @@ internal static class Program
         {
             Equal(UpdateInstallMode.Automatic, reloaded.UpdateMode, "режим обновлений восстанавливается после перезапуска");
             Assert(reloaded.AlwaysMinimizeToTray, "настройка трея восстанавливается после перезапуска");
+            Assert(!reloaded.PlayNotificationSounds, "настройка звуков восстанавливается после перезапуска");
             reloaded.SetAlwaysMinimizeToTray(false);
             Assert(!new ConfigStore(dir).LoadOrCreate().AlwaysMinimizeToTray, "настройка трея выключается и сохраняется");
+            reloaded.SetPlayNotificationSounds(true);
+            Assert(new ConfigStore(dir).LoadOrCreate().PlayNotificationSounds, "звуки снова включаются и сохраняются");
         }
         finally
         {
@@ -570,6 +576,20 @@ internal static class Program
         Equal(group.TotalSize, bLatest.BytesTransferred, "принято байт");
         Equal(Path.GetFullPath(pair.InboxB), bLatest.SavedFolder, "папка сохранения");
         Equal(group.Files.Count, aLatest.Files.Count, "количество файлов");
+        var outgoingLocalPaths = aLatest.LocalFilePaths ?? Array.Empty<string>();
+        var incomingLocalPaths = bLatest.LocalFilePaths ?? Array.Empty<string>();
+        Equal(group.Files.Count, outgoingLocalPaths.Count, "отправитель знает локальные пути всех файлов");
+        Equal(group.Files.Count, incomingLocalPaths.Count, "получатель знает пути сохранённых файлов");
+        for (var i = 0; i < group.Files.Count; i++)
+        {
+            Equal(group.Files[i].SourcePath, outgoingLocalPaths[i], "локальный путь отправителя для открытия файла");
+            var relative = group.Files[i].RelativePath;
+            var expectedDestination = relative == "Посылка/photo.jpg"
+                ? Path.Combine(pair.InboxB, "Посылка", "photo (1).jpg")
+                : Path.Combine(pair.InboxB, relative.Replace('/', Path.DirectorySeparatorChar));
+            Equal(expectedDestination, incomingLocalPaths[i], "итоговый путь получателя с учётом конфликта имён");
+            Assert(File.Exists(incomingLocalPaths[i]), "файл по пути для открытия существует");
+        }
 
         var updates = logA.Get(id);
         Assert(updates.Count >= 4, $"должно быть несколько обновлений прогресса, было {updates.Count}");

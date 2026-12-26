@@ -206,6 +206,32 @@
 
                     <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
 
+                    <!-- Sounds -->
+                    <TextBlock Text="Звуки" FontSize="15" FontWeight="SemiBold" />
+                    <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
+                            Margin="0,10,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="Звуковые уведомления" FontSize="13.5" FontWeight="SemiBold" />
+                                <TextBlock Text="Короткие сигналы при входящем запросе, успешной отправке и сохранении файлов у получателя."
+                                           FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                           Margin="0,3,0,0" />
+                            </StackPanel>
+                            <CheckBox x:Name="SoundsCheck" Grid.Column="1" Style="{StaticResource SwitchCheckBox}"
+                                      Checked="Sounds_Changed" Unchecked="Sounds_Changed"
+                                      VerticalAlignment="Center"
+                                      ToolTip="Звуковые уведомления" />
+                        </Grid>
+                    </Border>
+                    <TextBlock x:Name="SoundsErrorText" FontSize="12" Foreground="{StaticResource DangerBrush}"
+                               Margin="2,6,0,0" Visibility="Collapsed" TextWrapping="Wrap" />
+
+                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
+
                     <!-- Closing behavior -->
                     <TextBlock Text="Поведение при закрытии" FontSize="15" FontWeight="SemiBold" />
                     <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
