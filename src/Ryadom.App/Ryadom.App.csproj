@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>Ryadom</AssemblyName>
+    <RootNamespace>Ryadom.App</RootNamespace>
+    <ApplicationIcon>..\..\assets\Ryadom.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>1.0.0</Version>
+    <Product>Рядом</Product>
+    <AssemblyTitle>Рядом — файлы по локальной сети</AssemblyTitle>
+    <Authors>Ryadom</Authors>
+    <NeutralLanguage>ru-RU</NeutralLanguage>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Include="System.IO" />
+    <ProjectReference Include="..\Ryadom.Core\Ryadom.Core.csproj" />
+    <Resource Include="..\..\assets\logo-256.png" Link="Assets\logo-256.png" />
+    <Resource Include="..\..\assets\Ryadom.ico" Link="Assets\Ryadom.ico" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,9 @@
+bin/
+obj/
+.vs/
+.testdata/
+.demo/
+TestResults/
+*.user
+*.suo
+dist/

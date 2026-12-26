@@ -1,0 +1,44 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore Ryadom.sln
+
+      - name: Build
+        run: dotnet build Ryadom.sln -c Release --no-restore
+
+      - name: Integration tests
+        run: dotnet run --project tests/Ryadom.IntegrationTests/Ryadom.IntegrationTests.csproj -c Release --no-build
+
+      - name: Publish portable app
+        shell: powershell
+        run: .\build.ps1 -SkipTests -NoZip
+
+      - name: Upload portable app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ryadom-win-x64
+          path: dist/Ryadom/
+          if-no-files-found: error

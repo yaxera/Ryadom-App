@@ -1,0 +1,615 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Ryadom.Core;
+
+namespace Ryadom.IntegrationTests;
+
+internal static class Program
+{
+    private static int _passed;
+    private static int _failed;
+
+    private static async Task<int> Main()
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        var testRoot = Path.Combine(Path.GetTempPath(), "RyadomTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(testRoot);
+        Console.WriteLine($"Ryadom integration tests\nTemp: {testRoot}\n");
+
+        try
+        {
+            await RunAsync("Конфигурация и стойкий идентификатор", () => TestConfig(testRoot));
+            await RunAsync("Обнаружение, переименование и уход в офлайн", () => TestDiscovery(testRoot));
+            await RunAsync("Полный цикл: подтверждение, прогресс, вложенные папки, конфликты имён", () => TestMainTransferFlow(testRoot));
+            await RunAsync("Отказ, запоминание доверия и автоматический приём", () => TestTrustFlow(testRoot));
+            await RunAsync("Отмена ожидания согласия и тайм-аут", () => TestCancelAndTimeout(testRoot));
+            await RunAsync("Защита от path traversal и подмены ключа", () => TestMaliciousOffers(testRoot));
+            await RunAsync("Обнаружение повреждения данных", () => TestIntegrityFailure(testRoot));
+            await RunAsync("Отмена приёма получателем", () => TestReceiverCancel(testRoot));
+        }
+        finally
+        {
+            try
+            {
+                await Task.Delay(350);
+                Directory.Delete(testRoot, true);
+            }
+            catch
+            {
+            }
+        }
+
+        Console.WriteLine($"\nИтого: {_passed} успешно, {_failed} с ошибкой.");
+        return _failed == 0 ? 0 : 1;
+    }
+
+    private static async Task RunAsync(string name, Func<Task> test)
+    {
+        Console.Write($"• {name} ... ");
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            await test();
+            _passed++;
+            Console.WriteLine($"OK ({sw.ElapsedMilliseconds} мс)");
+        }
+        catch (Exception ex)
+        {
+            _failed++;
+            Console.WriteLine($"FAIL\n  {ex.GetType().Name}: {ex.Message}\n{Indent(ex.StackTrace)}");
+        }
+    }
+
+    private static string Indent(string? text) =>
+        string.Join('\n', (text ?? "").Split('\n').Select(l => "    " + l));
+
+    private static void Assert(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new Exception("Проверка не пройдена: " + message);
+        }
+    }
+
+    private static void Equal<T>(T expected, T actual, string message)
+    {
+        if (!EqualityComparer<T>.Default.Equals(expected, actual))
+        {
+            throw new Exception($"Проверка не пройдена: {message}. Ожидалось «{expected}», получено «{actual}».");
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, string description, int timeoutMs = 7000)
+    {
+        var sw = Stopwatch.StartNew();
+        while (sw.ElapsedMilliseconds < timeoutMs)
+        {
+            if (condition())
+            {
+                return;
+            }
+
+            await Task.Delay(25);
+        }
+
+        throw new TimeoutException("Не дождались: " + description);
+    }
+
+    private static Task TestConfig(string root)
+    {
+        var dir = Path.Combine(root, "config");
+        var store = new ConfigStore(dir);
+        var first = store.LoadOrCreate();
+        Assert(IdentityCrypto.IsValidIdentity(first.DeviceId, first.PrivateKey), "идентификатор должен быть валиден");
+        Assert(!string.IsNullOrWhiteSpace(first.DisplayName), "имя по умолчанию");
+        Assert(first.ReceiveFolder.EndsWith("Рядом", StringComparison.OrdinalIgnoreCase), "папка приёма по умолчанию");
+        var second = new ConfigStore(dir).LoadOrCreate();
+        Equal(first.DeviceId, second.DeviceId, "идентификатор сохраняется между запусками");
+
+        var payload = "тестовая строка";
+        var signature = IdentityCrypto.Sign(first.PrivateKey, payload);
+        Assert(IdentityCrypto.Verify(IdentityCrypto.GetPublicKeyBase64(first.PrivateKey), payload, signature), "подпись проверяется");
+        Assert(!IdentityCrypto.Verify(IdentityCrypto.GetPublicKeyBase64(first.PrivateKey), payload + "!", signature), "изменённые данные не проходят проверку");
+
+        var cleaned = ConfigStore.SanitizeDisplayName("  Мой\u0001   ПК  ", "fallback");
+        Equal("Мой ПК", cleaned, "очистка имени");
+        return Task.CompletedTask;
+    }
+
+    private sealed class TestPair : IAsyncDisposable
+    {
+        public required TransferCoordinator A { get; init; }
+        public required TransferCoordinator B { get; init; }
+        public required string Root { get; init; }
+        public required string InboxA { get; init; }
+        public required string InboxB { get; init; }
+        public required List<OfferRequest> OffersA { get; init; }
+        public required List<OfferRequest> OffersB { get; init; }
+        public Func<OfferRequest, (bool Accept, bool Remember)> HandlerB { get; set; } = _ => (true, false);
+
+        public async ValueTask DisposeAsync()
+        {
+            A.Dispose();
+            B.Dispose();
+            await Task.Delay(250);
+        }
+    }
+
+    private static int GetFreeUdpPort()
+    {
+        using var udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        return ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
+    }
+
+    private static async Task<TestPair> StartPairAsync(string root, string label, TimeSpan? consentTimeout = null)
+    {
+        var caseRoot = Path.Combine(root, label);
+        var inboxA = Path.Combine(caseRoot, "A", "inbox");
+        var inboxB = Path.Combine(caseRoot, "B", "inbox");
+        var udpA = GetFreeUdpPort();
+        var udpB = GetFreeUdpPort();
+        var offersA = new List<OfferRequest>();
+        var offersB = new List<OfferRequest>();
+
+        var a = new TransferCoordinator(new ConfigStore(Path.Combine(caseRoot, "A", "profile")), new CoordinatorOptions
+        {
+            TcpPortOverride = 0,
+            UdpPortOverride = udpA,
+            ExtraDiscoveryTargets = new[] { new IPEndPoint(IPAddress.Loopback, udpB) },
+            AnnounceInterval = TimeSpan.FromMilliseconds(150),
+            PeerTimeout = TimeSpan.FromMilliseconds(700),
+            ConsentTimeout = consentTimeout ?? TimeSpan.FromSeconds(5)
+        });
+        var b = new TransferCoordinator(new ConfigStore(Path.Combine(caseRoot, "B", "profile")), new CoordinatorOptions
+        {
+            TcpPortOverride = 0,
+            UdpPortOverride = udpB,
+            ExtraDiscoveryTargets = new[] { new IPEndPoint(IPAddress.Loopback, udpA) },
+            AnnounceInterval = TimeSpan.FromMilliseconds(150),
+            PeerTimeout = TimeSpan.FromMilliseconds(700),
+            ConsentTimeout = consentTimeout ?? TimeSpan.FromSeconds(5)
+        });
+        a.SetReceiveFolder(inboxA);
+        b.SetReceiveFolder(inboxB);
+        a.UpdateDisplayName("Алиса-Тест");
+        b.UpdateDisplayName("Боб-Тест");
+
+        var pair = new TestPair
+        {
+            A = a,
+            B = b,
+            Root = caseRoot,
+            InboxA = inboxA,
+            InboxB = inboxB,
+            OffersA = offersA,
+            OffersB = offersB
+        };
+        a.OfferReceived += req => { lock (offersA) { offersA.Add(req); } };
+        b.OfferReceived += req =>
+        {
+            lock (offersB) { offersB.Add(req); }
+            var decision = pair.HandlerB(req);
+            b.RespondToOffer(req.TransferId, decision.Accept, decision.Remember);
+        };
+
+        try
+        {
+            a.Start();
+            b.Start();
+            await WaitUntilAsync(
+                () => a.GetPeers().Any(p => p.Id == b.DeviceId && p.IsOnline) &&
+                      b.GetPeers().Any(p => p.Id == a.DeviceId && p.IsOnline),
+                "оба компьютера видят друг друга");
+            return pair;
+        }
+        catch
+        {
+            a.Dispose();
+            b.Dispose();
+            throw;
+        }
+    }
+
+    private static async Task TestDiscovery(string root)
+    {
+        await using var pair = await StartPairAsync(root, "discovery");
+        var aSeesB = pair.A.GetPeers().Single(p => p.Id == pair.B.DeviceId);
+        Equal("Боб-Тест", aSeesB.Name, "имя из обнаружения");
+        Equal("127.0.0.1", aSeesB.IpAddress, "IP из обнаружения");
+        Assert(aSeesB.IsOnline, "компьютер в сети");
+
+        var seenRenamed = false;
+        pair.A.PeersChanged += peers => seenRenamed |= peers.Any(p => p.Id == pair.B.DeviceId && p.Name == "Боб-Новый");
+        pair.B.UpdateDisplayName("Боб-Новый");
+        await WaitUntilAsync(() => pair.A.GetPeers().Any(p => p.Id == pair.B.DeviceId && p.Name == "Боб-Новый"), "новое имя дошло через discovery");
+
+        pair.B.Dispose();
+        await WaitUntilAsync(() => !pair.A.GetPeers().Single(p => p.Id == pair.B.DeviceId).IsOnline, "ушедший компьютер помечен офлайн");
+        var offline = pair.A.GetPeers().Single(p => p.Id == pair.B.DeviceId);
+        Assert(!offline.IsOnline, "офлайн-состояние сохраняется в списке для индикации");
+    }
+
+    private sealed class SnapshotLog
+    {
+        private readonly object _gate = new();
+        public Dictionary<string, List<TransferSnapshot>> Items { get; } = new();
+        public void Add(TransferSnapshot snapshot)
+        {
+            lock (_gate)
+            {
+                if (!Items.TryGetValue(snapshot.Id, out var list))
+                {
+                    list = new List<TransferSnapshot>();
+                    Items[snapshot.Id] = list;
+                }
+
+                list.Add(snapshot);
+            }
+        }
+
+        public List<TransferSnapshot> Get(string id)
+        {
+            lock (_gate)
+            {
+                return Items.TryGetValue(id, out var list) ? list.ToList() : new List<TransferSnapshot>();
+            }
+        }
+    }
+
+    private static TransferSnapshot Latest(TransferCoordinator coordinator, string id) =>
+        coordinator.GetTransferSnapshots().Single(t => t.Id == id);
+
+    private static Task WaitForStatusAsync(TransferCoordinator coordinator, string id, TransferStatus status, int timeoutMs = 15000) =>
+        WaitUntilAsync(
+            () => coordinator.GetTransferSnapshots().FirstOrDefault(t => t.Id == id)?.Status == status,
+            $"статус {status} у {id}",
+            timeoutMs);
+
+    private static StagedGroup CreateTransferSources(string caseRoot, string name, int largeBytes = 96 * 1024 * 1024)
+    {
+        var sourceRoot = Path.Combine(caseRoot, "source", name);
+        var folder = Path.Combine(sourceRoot, "Посылка");
+        Directory.CreateDirectory(Path.Combine(folder, "sub"));
+        var rng = new Random(12345);
+
+        var photo = new byte[128 * 1024 + 77];
+        rng.NextBytes(photo);
+        File.WriteAllBytes(Path.Combine(folder, "photo.jpg"), photo);
+
+        var large = new byte[largeBytes];
+        rng.NextBytes(large);
+        File.WriteAllBytes(Path.Combine(folder, "sub", "data.bin"), large);
+        File.WriteAllBytes(Path.Combine(folder, "empty.txt"), Array.Empty<byte>());
+        File.WriteAllText(Path.Combine(folder, "заметка.txt"), "Привет, Рядом!\n", new UTF8Encoding(false));
+
+        var staged = Stager.StagePaths(new[] { folder });
+        Equal(1, staged.Groups.Count, "одна папка добавлена в отправку");
+        Equal(0, staged.Warnings.Count, "нет предупреждений при добавлении");
+        return staged.Groups[0];
+    }
+
+    private static async Task TestMainTransferFlow(string root)
+    {
+        await using var pair = await StartPairAsync(root, "main");
+        Directory.CreateDirectory(Path.Combine(pair.InboxB, "Посылка"));
+        var existing = Path.Combine(pair.InboxB, "Посылка", "photo.jpg");
+        File.WriteAllText(existing, "старый файл");
+
+        var group = CreateTransferSources(pair.Root, "batch1");
+        var sourceHashes = group.Files.ToDictionary(
+            f => f.RelativePath,
+            f => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f.SourcePath))),
+            StringComparer.OrdinalIgnoreCase);
+
+        var logA = new SnapshotLog();
+        var logB = new SnapshotLog();
+        pair.A.TransfersChanged += logA.Add;
+        pair.B.TransfersChanged += logB.Add;
+
+        var id = pair.A.BeginSend(pair.B.DeviceId, group.Files);
+        await WaitForStatusAsync(pair.B, id, TransferStatus.Completed);
+        await WaitForStatusAsync(pair.A, id, TransferStatus.Completed);
+        await Task.Delay(100);
+
+        var aLatest = Latest(pair.A, id);
+        var bLatest = Latest(pair.B, id);
+        Equal(TransferDirection.Outgoing, aLatest.Direction, "направление у отправителя");
+        Equal(TransferDirection.Incoming, bLatest.Direction, "направление у получателя");
+        Equal(group.TotalSize, aLatest.BytesTransferred, "отправлено байт");
+        Equal(group.TotalSize, bLatest.BytesTransferred, "принято байт");
+        Equal(Path.GetFullPath(pair.InboxB), bLatest.SavedFolder, "папка сохранения");
+        Equal(group.Files.Count, aLatest.Files.Count, "количество файлов");
+
+        var updates = logA.Get(id);
+        Assert(updates.Count >= 4, $"должно быть несколько обновлений прогресса, было {updates.Count}");
+        var activeUpdates = updates.Where(u => u.Status == TransferStatus.Active).Select(u => u.BytesTransferred).ToList();
+        Assert(activeUpdates.Zip(activeUpdates.Skip(1), (x, y) => y >= x).All(ok => ok), "прогресс не должен уменьшаться");
+        Assert(activeUpdates.Count > 2, $"прогресс приходил частями, а не только в конце (обновлений: {string.Join(", ", activeUpdates)})");
+        Assert(updates.First().Status == TransferStatus.Waiting, "сначала ожидание подтверждения");
+        Assert(updates.Last().Status == TransferStatus.Completed, "финальный статус — доставлено");
+
+        Equal("старый файл", File.ReadAllText(existing), "существующий файл не перезаписан");
+        var replacedName = Path.Combine(pair.InboxB, "Посылка", "photo (1).jpg");
+        Assert(File.Exists(replacedName), "новый файл с конфликтующим именем получил суффикс (1)");
+        Equal(sourceHashes["Посылка/photo.jpg"], Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(replacedName))), "содержимое photo.jpg");
+        Equal(sourceHashes["Посылка/sub/data.bin"], Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(pair.InboxB, "Посылка", "sub", "data.bin")))), "содержимое data.bin");
+        Equal(sourceHashes["Посылка/empty.txt"], Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(pair.InboxB, "Посылка", "empty.txt")))), "пустой файл");
+        Equal(sourceHashes["Посылка/заметка.txt"], Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(pair.InboxB, "Посылка", "заметка.txt")))), "кириллическое имя и содержимое");
+        Assert(!Directory.Exists(Path.Combine(pair.InboxB, ".ryadom-temp")) || !Directory.EnumerateFileSystemEntries(Path.Combine(pair.InboxB, ".ryadom-temp")).Any(), "временные файлы убраны");
+        Assert(Directory.EnumerateFiles(pair.InboxB, "*", SearchOption.AllDirectories).All(f => !f.EndsWith(".part")), "не осталось .part файлов");
+    }
+
+    private static async Task TestTrustFlow(string root)
+    {
+        await using var pair = await StartPairAsync(root, "trust");
+        var group = CreateTransferSources(pair.Root, "batch2", 256 * 1024);
+
+        // 1. Обычный отказ.
+        pair.HandlerB = _ => (false, false);
+        var declinedId = pair.A.BeginSend(pair.B.DeviceId, group.Files);
+        await WaitForStatusAsync(pair.A, declinedId, TransferStatus.Declined);
+        await WaitForStatusAsync(pair.B, declinedId, TransferStatus.Declined);
+        Assert(!Directory.EnumerateFiles(pair.InboxB, "*", SearchOption.AllDirectories).Any(), "после отказа файлы не сохранены");
+        Equal(1, pair.OffersB.Count, "получатель получил запрос на подтверждение");
+
+        // 2. Приём с запоминанием доверия.
+        pair.HandlerB = _ => (true, true);
+        var rememberedId = pair.A.BeginSend(pair.B.DeviceId, group.Files);
+        await WaitForStatusAsync(pair.A, rememberedId, TransferStatus.Completed);
+        await WaitForStatusAsync(pair.B, rememberedId, TransferStatus.Completed);
+        Assert(pair.B.GetTrustedDevices().Any(d => d.DeviceId == pair.A.DeviceId), "компьютер добавлен в доверенные");
+        Equal(2, pair.OffersB.Count, "второй запрос тоже спрашивал подтверждение");
+        var offersBeforeAuto = pair.OffersB.Count;
+
+        // 3. С доверенного компьютера — без вопроса, даже если обработчик сказал бы «отклонить».
+        pair.HandlerB = _ => (false, false);
+        var autoId = pair.A.BeginSend(pair.B.DeviceId, group.Files);
+        await WaitForStatusAsync(pair.A, autoId, TransferStatus.Completed);
+        await WaitForStatusAsync(pair.B, autoId, TransferStatus.Completed);
+        Equal(offersBeforeAuto, pair.OffersB.Count, "доверенный компьютер не показывает окно подтверждения");
+
+        // 4. Отзыв доверия возвращает подтверждения.
+        pair.B.SetTrusted(pair.A.DeviceId, "Алиса-Тест", false);
+        Assert(!pair.B.GetTrustedDevices().Any(d => d.DeviceId == pair.A.DeviceId), "доверие отозвано");
+        var afterRevoke = pair.A.BeginSend(pair.B.DeviceId, group.Files);
+        await WaitForStatusAsync(pair.A, afterRevoke, TransferStatus.Declined);
+        Equal(offersBeforeAuto + 1, pair.OffersB.Count, "после отзыва снова спрашиваем подтверждение");
+    }
+
+    private static async Task TestCancelAndTimeout(string root)
+    {
+        var caseRoot = Path.Combine(root, "cancel");
+        var inboxA = Path.Combine(caseRoot, "A", "inbox");
+        var inboxB = Path.Combine(caseRoot, "B", "inbox");
+        var udpA = GetFreeUdpPort();
+        var udpB = GetFreeUdpPort();
+        var group = CreateTransferSources(caseRoot, "batch3", 32 * 1024);
+        var a = new TransferCoordinator(new ConfigStore(Path.Combine(caseRoot, "A", "profile")), new CoordinatorOptions
+        {
+            TcpPortOverride = 0, UdpPortOverride = udpA,
+            ExtraDiscoveryTargets = new[] { new IPEndPoint(IPAddress.Loopback, udpB) },
+            AnnounceInterval = TimeSpan.FromMilliseconds(150), PeerTimeout = TimeSpan.FromMilliseconds(700),
+            ConsentTimeout = TimeSpan.FromMilliseconds(900)
+        });
+        var b = new TransferCoordinator(new ConfigStore(Path.Combine(caseRoot, "B", "profile")), new CoordinatorOptions
+        {
+            TcpPortOverride = 0, UdpPortOverride = udpB,
+            ExtraDiscoveryTargets = new[] { new IPEndPoint(IPAddress.Loopback, udpA) },
+            AnnounceInterval = TimeSpan.FromMilliseconds(150), PeerTimeout = TimeSpan.FromMilliseconds(700),
+            ConsentTimeout = TimeSpan.FromMilliseconds(900)
+        });
+        a.SetReceiveFolder(inboxA);
+        b.SetReceiveFolder(inboxB);
+        var seenByB = new ConcurrentQueue<OfferRequest>();
+        b.OfferReceived += req => seenByB.Enqueue(req);
+        try
+        {
+            a.Start();
+            b.Start();
+            await WaitUntilAsync(
+                () => a.GetPeers().Any(p => p.Id == b.DeviceId && p.IsOnline) &&
+                      b.GetPeers().Any(p => p.Id == a.DeviceId && p.IsOnline),
+                "компьютеры видят друг друга (cancel)");
+
+            var id = a.BeginSend(b.DeviceId, group.Files);
+            await WaitUntilAsync(() => seenByB.Any(r => r.TransferId == id), "получатель получил предложение");
+            a.CancelTransfer(id);
+            await WaitForStatusAsync(a, id, TransferStatus.Canceled, 2000);
+            await WaitForStatusAsync(b, id, TransferStatus.Declined, 3000);
+            var bState = Latest(b, id);
+            Assert(bState.Message is not null && bState.Message.Contains("ожидания", StringComparison.OrdinalIgnoreCase), "тайм-аут согласия отмечен");
+            Assert(!Directory.EnumerateFiles(inboxB, "*", SearchOption.AllDirectories).Any(), "после отмены ничего не сохранено");
+
+            // Явный отказ через RespondToOffer.
+            var id2 = a.BeginSend(b.DeviceId, group.Files);
+            await WaitUntilAsync(() => seenByB.Any(r => r.TransferId == id2), "получатель получил второе предложение");
+            Assert(b.RespondToOffer(id2, false, false), "ответ на предложение принят");
+            Assert(!b.RespondToOffer(id2, false, false), "повторный ответ на то же предложение игнорируется");
+            await WaitForStatusAsync(a, id2, TransferStatus.Declined, 3000);
+            await WaitForStatusAsync(b, id2, TransferStatus.Declined, 3000);
+        }
+        finally
+        {
+            a.Dispose();
+            b.Dispose();
+        }
+    }
+
+    private static async Task<JsonDocument> ReadFrameAsync(NetworkStream stream, CancellationToken token) =>
+        await Wire.ReadAsync(stream, Wire.MaxControlBytes, token);
+
+    private static Task<OfferFrame> MakeSignedOfferAsync(
+        string? deviceId,
+        string? privateKey,
+        string relativePath,
+        long size,
+        string senderName = "Злоумышленник")
+    {
+        var identity = privateKey is null ? IdentityCrypto.Create() : (DeviceId: deviceId!, PrivateKey: privateKey);
+        var files = new List<TransferFile> { new() { RelativePath = relativePath, Size = size } };
+        var transferId = Guid.NewGuid().ToString("N");
+        return Task.FromResult(new OfferFrame
+        {
+            TransferId = transferId,
+            SenderId = identity.DeviceId,
+            SenderName = senderName,
+            SenderPublicKey = IdentityCrypto.GetPublicKeyBase64(identity.PrivateKey),
+            Files = files,
+            TotalSize = size,
+            Signature = IdentityCrypto.Sign(identity.PrivateKey, IdentityCrypto.BuildOfferPayload(transferId, identity.DeviceId, senderName, files))
+        });
+    }
+
+    private static async Task TestMaliciousOffers(string root)
+    {
+        await using var pair = await StartPairAsync(root, "malicious");
+        var timeout = TimeSpan.FromSeconds(5);
+
+        // 1. Path traversal с валидной подписью.
+        var traversal = await MakeSignedOfferAsync(null, null, "../outside.txt", 4);
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(IPAddress.Loopback, pair.B.TcpPort);
+            using var stream = client.GetStream();
+            using var cts = new CancellationTokenSource(timeout);
+            await Wire.WriteAsync(stream, traversal, cts.Token);
+            using var response = await ReadFrameAsync(stream, cts.Token);
+            Equal("error", Wire.MessageType(response.RootElement), "path traversal должен быть отклонён");
+        }
+
+        await Task.Delay(150);
+        Assert(!File.Exists(Path.Combine(pair.InboxB, "..", "outside.txt")), "файл не записан за пределы папки приёма");
+        Assert(!File.Exists(Path.Combine(pair.Root, "outside.txt")), "файл не записан рядом с папкой приёма");
+
+        // 2. Подмена доверенного идентификатора: ключ не совпадает с ID.
+        pair.B.SetTrusted(pair.A.DeviceId, "Алиса-Тест", true);
+        var attacker = IdentityCrypto.Create();
+        var spoofed = await MakeSignedOfferAsync(pair.A.DeviceId, attacker.PrivateKey, "spoofed.txt", 4);
+        using (var client = new TcpClient())
+        {
+            await client.ConnectAsync(IPAddress.Loopback, pair.B.TcpPort);
+            using var stream = client.GetStream();
+            using var cts = new CancellationTokenSource(timeout);
+            await Wire.WriteAsync(stream, spoofed, cts.Token);
+            using var response = await ReadFrameAsync(stream, cts.Token);
+            Equal("error", Wire.MessageType(response.RootElement), "подмена ключа доверенного устройства должна быть отклонена");
+        }
+
+        await Task.Delay(150);
+        Assert(!File.Exists(Path.Combine(pair.InboxB, "spoofed.txt")), "подменённый файл не сохранён");
+    }
+
+    private static async Task TestIntegrityFailure(string root)
+    {
+        await using var pair = await StartPairAsync(root, "integrity");
+        pair.HandlerB = _ => (true, false);
+
+        var offer = await MakeSignedOfferAsync(null, null, "corrupted.bin", 4096);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, pair.B.TcpPort);
+        using var stream = client.GetStream();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        await Wire.WriteAsync(stream, offer, cts.Token);
+
+        // accept + progress frames come from the receiver; wait until accepted.
+        var accepted = false;
+        while (!accepted)
+        {
+            using var doc = await ReadFrameAsync(stream, cts.Token);
+            accepted = Wire.MessageType(doc.RootElement) == "accept";
+        }
+
+        var garbage = new byte[4096];
+        RandomNumberGenerator.Fill(garbage);
+        await stream.WriteAsync(garbage, cts.Token);
+        var wrongHash = Convert.ToHexString(SHA256.HashData(new byte[] { 1, 2, 3 }));
+        await Wire.WriteAsync(stream, new FinishFrame { Hashes = new List<string> { wrongHash } }, cts.Token);
+
+        string? errorMessage = null;
+        try
+        {
+            while (true)
+            {
+                using var doc = await ReadFrameAsync(stream, cts.Token);
+                var type = Wire.MessageType(doc.RootElement);
+                if (type == "error")
+                {
+                    errorMessage = Wire.OptionalString(doc.RootElement, "message");
+                    break;
+                }
+
+                if (type == "complete")
+                {
+                    break;
+                }
+            }
+        }
+        catch (IOException)
+        {
+            // The receiver may close the connection immediately after sending the error.
+        }
+
+        await Task.Delay(250);
+        Assert(errorMessage is not null && errorMessage.Contains("сумм", StringComparison.OrdinalIgnoreCase), "получатель сообщил о несовпадении контрольной суммы");
+        Assert(!File.Exists(Path.Combine(pair.InboxB, "corrupted.bin")), "повреждённый файл не сохранён");
+        var tempRoot = Path.Combine(pair.InboxB, ".ryadom-temp");
+        Assert(!Directory.Exists(tempRoot) || !Directory.EnumerateFiles(tempRoot, "*", SearchOption.AllDirectories).Any(), "временные данные удалены после ошибки");
+    }
+
+    private static async Task TestReceiverCancel(string root)
+    {
+        await using var pair = await StartPairAsync(root, "receiver-cancel");
+        pair.HandlerB = _ => (true, false);
+
+        var offer = await MakeSignedOfferAsync(null, null, "slow.bin", 1024 * 1024);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, pair.B.TcpPort);
+        using var stream = client.GetStream();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        await Wire.WriteAsync(stream, offer, cts.Token);
+
+        var accepted = false;
+        while (!accepted)
+        {
+            using var doc = await ReadFrameAsync(stream, cts.Token);
+            accepted = Wire.MessageType(doc.RootElement) == "accept";
+        }
+
+        // Send a small prefix and leave the rest unsent, so the receiver stays Active.
+        await stream.WriteAsync(new byte[64 * 1024], cts.Token);
+        await Task.Delay(220);
+        await stream.WriteAsync(new byte[64 * 1024], cts.Token);
+        await WaitUntilAsync(
+            () => pair.B.GetTransferSnapshots().FirstOrDefault(t => t.Id == offer.TransferId)?.BytesTransferred > 0,
+            "получатель начал принимать данные");
+        pair.B.CancelTransfer(offer.TransferId);
+        await WaitForStatusAsync(pair.B, offer.TransferId, TransferStatus.Canceled, 3000);
+
+        string? cancelMessage = null;
+        try
+        {
+            while (cancelMessage is null)
+            {
+                using var doc = await ReadFrameAsync(stream, cts.Token);
+                if (Wire.MessageType(doc.RootElement) == "cancel")
+                {
+                    cancelMessage = Wire.OptionalString(doc.RootElement, "message");
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+
+        Assert(cancelMessage is not null && cancelMessage.Contains("отменил", StringComparison.OrdinalIgnoreCase), "отправитель получил уведомление об отмене");
+        await Task.Delay(350);
+        Assert(!File.Exists(Path.Combine(pair.InboxB, "slow.bin")), "отменённый файл не сохранён");
+        var tempRoot = Path.Combine(pair.InboxB, ".ryadom-temp");
+        Assert(!Directory.Exists(tempRoot) || !Directory.EnumerateFiles(tempRoot, "*", SearchOption.AllDirectories).Any(), "временные данные отменённого приёма удалены");
+    }
+}

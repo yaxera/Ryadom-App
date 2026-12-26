@@ -1,0 +1,280 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using Ryadom.Core;
+
+namespace Ryadom.App;
+
+public partial class SettingsWindow : Window
+{
+    private readonly TransferCoordinator _coordinator;
+    private readonly ObservableCollection<PeerSettingsVm> _rows = new();
+    private bool _closed;
+
+    public SettingsWindow(TransferCoordinator coordinator)
+    {
+        _coordinator = coordinator;
+        InitializeComponent();
+        TrustedList.ItemsSource = _rows;
+
+        NameBox.Text = coordinator.DisplayName;
+        RefreshFolderText();
+        RebuildRows(coordinator.GetPeers());
+        UpdateTrustedSummary();
+
+        coordinator.PeersChanged += Coordinator_PeersChanged;
+        coordinator.ConfigChanged += Coordinator_ConfigChanged;
+        Closed += SettingsWindow_Closed;
+    }
+
+    private void SettingsWindow_Closed(object? sender, EventArgs e)
+    {
+        _closed = true;
+        _coordinator.PeersChanged -= Coordinator_PeersChanged;
+        _coordinator.ConfigChanged -= Coordinator_ConfigChanged;
+    }
+
+    private void Dispatch(Action action)
+    {
+        if (_closed || Dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        try
+        {
+            Dispatcher.BeginInvoke(action, DispatcherPriority.Background);
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private void Coordinator_PeersChanged(IReadOnlyList<PeerInfo> peers) =>
+        Dispatch(() => RebuildRows(peers));
+
+    private void Coordinator_ConfigChanged() =>
+        Dispatch(() =>
+        {
+            RefreshFolderText();
+            UpdateTrustedSummary();
+        });
+
+    private void RefreshFolderText()
+    {
+        var folder = _coordinator.ReceiveFolder;
+        FolderPathText.Text = folder;
+        FolderPathText.ToolTip = folder;
+    }
+
+    private void RebuildRows(IReadOnlyList<PeerInfo> peers)
+    {
+        var trusted = _coordinator.GetTrustedDevices()
+            .ToDictionary(t => t.DeviceId, StringComparer.OrdinalIgnoreCase);
+        var rows = new Dictionary<string, PeerSettingsVm>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var peer in peers)
+        {
+            if (string.Equals(peer.Id, _coordinator.DeviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var name = string.IsNullOrWhiteSpace(peer.Name) ? "Компьютер" : peer.Name;
+            var details = peer.IsOnline ? $"в сети · {peer.IpAddress}" : "не в сети";
+            rows[peer.Id] = new PeerSettingsVm(peer.Id, name, peer.IsOnline, details, trusted.ContainsKey(peer.Id));
+        }
+
+        foreach (var device in trusted.Values)
+        {
+            if (!rows.ContainsKey(device.DeviceId))
+            {
+                rows[device.DeviceId] = new PeerSettingsVm(
+                    device.DeviceId,
+                    device.Name,
+                    false,
+                    "не в сети · сохранён в доверенных",
+                    true);
+            }
+        }
+
+        var ordered = rows.Values
+            .OrderByDescending(r => r.IsOnline)
+            .ThenByDescending(r => r.IsTrusted)
+            .ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        _rows.Clear();
+        foreach (var row in ordered)
+        {
+            _rows.Add(row);
+        }
+
+        NoPeersHint.Visibility = _rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        TrustedList.Visibility = _rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateTrustedSummary();
+    }
+
+    private void UpdateTrustedSummary()
+    {
+        var count = _coordinator.GetTrustedDevices().Count;
+        TrustedCountText.Text = count == 0
+            ? "никого"
+            : $"{count} {UiText.Plural(count, "компьютер", "компьютера", "компьютеров")}";
+        TrustedCountBadge.Background = count > 0
+            ? (System.Windows.Media.Brush)FindResource("AccentSoftBrush")
+            : (System.Windows.Media.Brush)FindResource("QuietSurfaceBrush");
+        TrustedCountText.Foreground = count > 0
+            ? (System.Windows.Media.Brush)FindResource("AccentBrush")
+            : (System.Windows.Media.Brush)FindResource("MutedBrush");
+    }
+
+    private void NameBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            TrySaveName();
+        }
+    }
+
+    private void SaveName_Click(object sender, RoutedEventArgs e) => TrySaveName();
+
+    private bool TrySaveName()
+    {
+        try
+        {
+            _coordinator.UpdateDisplayName(NameBox.Text);
+            NameBox.Text = _coordinator.DisplayName;
+            NameStatusText.Text = "Имя сохранено.";
+            NameStatusText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessBrush");
+            NameStatusText.Visibility = Visibility.Visible;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            NameStatusText.Text = ex.Message;
+            NameStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            NameStatusText.Visibility = Visibility.Visible;
+            return false;
+        }
+    }
+
+    private void TrustToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { Tag: PeerSettingsVm vm } box)
+        {
+            return;
+        }
+
+        var desired = box.IsChecked == true;
+        if (desired == vm.IsTrusted)
+        {
+            return; // Initial binding, or the control is being restored after an error.
+        }
+
+        TrustErrorText.Visibility = Visibility.Collapsed;
+        try
+        {
+            _coordinator.SetTrusted(vm.Id, vm.Name, desired);
+            vm.IsTrusted = desired;
+            UpdateTrustedSummary();
+        }
+        catch (Exception ex)
+        {
+            box.IsChecked = vm.IsTrusted; // Checked/Unchecked fires again, but now equals the model.
+            TrustErrorText.Text = "Не удалось сохранить настройку: " + ex.Message;
+            TrustErrorText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void ChooseFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Куда сохранять входящие файлы",
+            Multiselect = false,
+            InitialDirectory = _coordinator.ReceiveFolder
+        };
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        try
+        {
+            _coordinator.SetReceiveFolder(dialog.FolderName);
+            RefreshFolderText();
+            FolderStatusText.Text = "Новая папка приёма сохранена.";
+            FolderStatusText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessBrush");
+            FolderStatusText.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex)
+        {
+            FolderStatusText.Text = ex.Message;
+            FolderStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            FolderStatusText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void OpenFolder_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var folder = _coordinator.ReceiveFolder;
+            Directory.CreateDirectory(folder);
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{folder}\"",
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            FolderStatusText.Text = "Не удалось открыть папку: " + ex.Message;
+            FolderStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            FolderStatusText.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void DoneButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TrySaveName())
+        {
+            return;
+        }
+
+        Close();
+    }
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Close();
+        }
+    }
+
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left)
+        {
+            try
+            {
+                DragMove();
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+    }
+}

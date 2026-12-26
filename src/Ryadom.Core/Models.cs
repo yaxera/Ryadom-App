@@ -1,0 +1,70 @@
+namespace Ryadom.Core;
+
+public enum TransferDirection
+{
+    Outgoing,
+    Incoming
+}
+
+public enum TransferStatus
+{
+    Waiting,
+    Active,
+    Completed,
+    Declined,
+    Canceled,
+    Failed
+}
+
+public static class TransferStatusExtensions
+{
+    public static bool IsTerminal(this TransferStatus status) =>
+        status is TransferStatus.Completed or TransferStatus.Declined or TransferStatus.Canceled or TransferStatus.Failed;
+}
+
+public sealed class TransferFile
+{
+    public string RelativePath { get; set; } = "";
+    public long Size { get; set; }
+}
+
+public sealed class TrustedDevice
+{
+    public string DeviceId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public DateTimeOffset AddedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed record PeerInfo(
+    string Id,
+    string Name,
+    string IpAddress,
+    int TcpPort,
+    bool IsOnline,
+    DateTimeOffset LastSeenUtc,
+    string PublicKey);
+
+public sealed record SendSource(string SourcePath, string RelativePath, long Size);
+
+public sealed record TransferSnapshot(
+    string Id,
+    TransferDirection Direction,
+    string PeerId,
+    string PeerName,
+    IReadOnlyList<TransferFile> Files,
+    long TotalBytes,
+    long BytesTransferred,
+    TransferStatus Status,
+    string? Message,
+    string? SavedFolder,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset UpdatedAtUtc);
+
+public sealed record OfferRequest(
+    string TransferId,
+    string SenderId,
+    string SenderName,
+    string SenderIpAddress,
+    IReadOnlyList<TransferFile> Files,
+    long TotalBytes,
+    DateTimeOffset ReceivedAtUtc);
