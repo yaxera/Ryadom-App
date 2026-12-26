@@ -181,6 +181,11 @@ public sealed class ConfigStore
 
     public static string GetDefaultReceiveFolder()
     {
+        if (OperatingSystem.IsAndroid())
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Ryadom");
+        }
+
         string downloads;
         try
         {
