@@ -250,6 +250,48 @@
 
                     <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
 
+                    <!-- Receive from phone via browser -->
+                    <TextBlock Text="Приём с телефона" FontSize="15" FontWeight="SemiBold" />
+                    <TextBlock Text="Запустите сервер на компьютере и откройте ссылку в браузере телефона — Android или iPhone. Файлы сохранятся в папку приёма."
+                               FontSize="12.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                               Margin="0,4,0,0" />
+                    <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
+                            Margin="0,10,0,0">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock x:Name="PhoneServerStatusText" Text="Сервер остановлен"
+                                               FontSize="13.5" FontWeight="SemiBold" />
+                                    <TextBlock Text="Пока сервер запущен, любой в этой сети, у кого есть ссылка, может отправить файлы на этот компьютер. Остановите сервер после передачи."
+                                               FontSize="12" Foreground="{StaticResource MutedBrush}"
+                                               TextWrapping="Wrap" Margin="0,3,0,0" />
+                                </StackPanel>
+                                <Button x:Name="PhoneServerButton" Grid.Column="1" Style="{StaticResource GhostButton}"
+                                        Content="Запустить сервер" Click="PhoneServerButton_Click"
+                                        Padding="10,6" FontSize="12.5" VerticalAlignment="Top" />
+                            </Grid>
+                            <StackPanel x:Name="PhoneServerLinkPanel" Margin="0,11,0,0" Visibility="Collapsed">
+                                <TextBlock Text="Ссылка для телефона" FontSize="12.5" FontWeight="SemiBold" />
+                                <TextBox x:Name="PhoneServerUrlBox" Style="{StaticResource InputTextBox}"
+                                         IsReadOnly="True" Margin="0,6,0,0" FontSize="12.5"
+                                         AutomationProperties.Name="Ссылка для телефона" />
+                                <Button x:Name="PhoneServerCopyButton" HorizontalAlignment="Left"
+                                        Style="{StaticResource GhostButton}" Content="Копировать ссылку"
+                                        Click="PhoneServerCopyButton_Click" Padding="10,6" FontSize="12.5"
+                                        Margin="0,7,0,0" />
+                            </StackPanel>
+                            <TextBlock x:Name="PhoneServerErrorText" FontSize="12"
+                                       Foreground="{StaticResource DangerBrush}" Margin="2,6,0,0"
+                                       Visibility="Collapsed" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
+
                     <!-- Closing behavior -->
                     <TextBlock Text="Поведение при закрытии" FontSize="15" FontWeight="SemiBold" />
                     <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"

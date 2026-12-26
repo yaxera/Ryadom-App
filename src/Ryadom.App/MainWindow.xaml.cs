@@ -74,6 +74,7 @@ public partial class MainWindow : Window
 
     private readonly TransferCoordinator _coordinator;
     private readonly UpdateManager _updateManager;
+    private readonly PhoneUploadServer? _phoneServer;
     private readonly TrayIconHost _tray;
     private readonly SoundService _soundService;
     private readonly ObservableCollection<PeerVm> _peers = new();
@@ -95,10 +96,11 @@ public partial class MainWindow : Window
     private bool _trayBalloonShown;
     private bool _autoApplyPending;
 
-    public MainWindow(TransferCoordinator coordinator, UpdateManager updateManager)
+    public MainWindow(TransferCoordinator coordinator, UpdateManager updateManager, PhoneUploadServer? phoneServer = null)
     {
         _coordinator = coordinator;
         _updateManager = updateManager;
+        _phoneServer = phoneServer;
         InitializeComponent();
         IsVisibleChanged += MainWindow_IsVisibleChanged;
         _soundService = new SoundService();
@@ -112,6 +114,10 @@ public partial class MainWindow : Window
         _coordinator.OfferReceived += Coordinator_OfferReceived;
         _coordinator.ConfigChanged += Coordinator_ConfigChanged;
         _updateManager.StateChanged += UpdateManager_StateChanged;
+        if (_phoneServer is not null)
+        {
+            _phoneServer.UploadCompleted += PhoneServer_UploadCompleted;
+        }
         Application.Current.SessionEnding += App_SessionEnding;
 
         _tray = new TrayIconHost(
@@ -299,6 +305,11 @@ public partial class MainWindow : Window
         _isClosing = true;
         _noticeCts?.Cancel();
         _updateManager.StateChanged -= UpdateManager_StateChanged;
+        if (_phoneServer is not null)
+        {
+            _phoneServer.UploadCompleted -= PhoneServer_UploadCompleted;
+            _phoneServer.Dispose();
+        }
         Application.Current.SessionEnding -= App_SessionEnding;
         _soundService.Dispose();
         _tray.Dispose();
@@ -1294,9 +1305,15 @@ public partial class MainWindow : Window
 
     // ----- Settings and folders ------------------------------------------
 
+    private void PhoneServer_UploadCompleted(string savedFileName)
+    {
+        Dispatcher.BeginInvoke(new Action(() =>
+            ShowNotice($"Файл с телефона сохранён: {savedFileName}", NoticeKind.Success, 6)));
+    }
+
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        var window = new SettingsWindow(_coordinator, _updateManager) { Owner = this };
+        var window = new SettingsWindow(_coordinator, _updateManager, _phoneServer) { Owner = this };
         window.ShowDialog();
         RefreshConfigUi();
         RefreshUpdateUi();

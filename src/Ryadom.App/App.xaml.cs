@@ -12,6 +12,7 @@ public partial class App : Application
     private Mutex? _instanceMutex;
     private TransferCoordinator? _coordinator;
     private UpdateManager? _updateManager;
+    private PhoneUploadServer? _phoneServer;
     private EventWaitHandle? _showEvent;
     private EventWaitHandle? _exitEvent;
     private Thread? _showThread;
@@ -35,6 +36,25 @@ public partial class App : Application
                 "Ryadom");
             var store = new ConfigStore(profile);
             var initialConfig = store.LoadOrCreate();
+            var currentVersion = (typeof(App).Assembly.GetName().Version ?? new Version(1, 5, 0)).ToString(3);
+            var previousVersion = initialConfig.LastSeenVersion ?? "";
+            var shouldShowWhatsNew = false;
+            if (!string.Equals(previousVersion, currentVersion, StringComparison.Ordinal))
+            {
+                // Existing profiles upgrading for the first time (before LastSeenVersion
+                // existed) have LanguageChosen set; brand-new profiles do not show it.
+                shouldShowWhatsNew = !string.IsNullOrWhiteSpace(previousVersion) || initialConfig.LanguageChosen;
+                initialConfig.LastSeenVersion = currentVersion;
+                try
+                {
+                    store.Save(initialConfig);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"Could not save last seen version: {ex}");
+                }
+            }
+
             Loc.Initialize(initialConfig.Language);
             LocalizationManager.Enable();
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(profile.ToLowerInvariant())))[..20];
@@ -56,8 +76,9 @@ public partial class App : Application
 
             _coordinator = new TransferCoordinator(store, options.ToCoordinatorOptions());
             _coordinator.Start();
+            _phoneServer = new PhoneUploadServer(_coordinator);
             _updateManager = new UpdateManager(_coordinator, profile);
-            var window = new MainWindow(_coordinator, _updateManager);
+            var window = new MainWindow(_coordinator, _updateManager, _phoneServer);
             MainWindow = window;
             window.Show();
             _updateManager.Start();
@@ -65,6 +86,12 @@ public partial class App : Application
             if (!_coordinator.LanguageChosen)
             {
                 ShowFirstRunLanguageChoice(window);
+            }
+
+            if (shouldShowWhatsNew)
+            {
+                var whatsNew = new WhatsNewWindow(currentVersion) { Owner = window };
+                whatsNew.ShowDialog();
             }
         }
         catch (Exception ex)
@@ -195,6 +222,7 @@ public partial class App : Application
         _showEvent?.Dispose();
         _exitEvent?.Dispose();
         _updateManager?.Dispose();
+        _phoneServer?.Dispose();
         _coordinator?.Dispose();
         _instanceMutex?.Dispose();
         base.OnExit(e);

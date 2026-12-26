@@ -14,15 +14,17 @@ public partial class SettingsWindow : Window
 {
     private readonly TransferCoordinator _coordinator;
     private readonly UpdateManager _updateManager;
+    private readonly PhoneUploadServer? _phoneServer;
     private readonly ObservableCollection<PeerSettingsVm> _rows = new();
     private bool _closed;
     private bool _loading = true;
     private bool _updateUiLoading;
 
-    public SettingsWindow(TransferCoordinator coordinator, UpdateManager updateManager)
+    public SettingsWindow(TransferCoordinator coordinator, UpdateManager updateManager, PhoneUploadServer? phoneServer = null)
     {
         _coordinator = coordinator;
         _updateManager = updateManager;
+        _phoneServer = phoneServer;
         InitializeComponent();
         TrustedList.ItemsSource = _rows;
 
@@ -34,11 +36,16 @@ public partial class SettingsWindow : Window
         RefreshSoundSetting();
         RefreshLanguageSetting();
         RefreshUpdateSettings();
+        RefreshPhoneServerUi();
         _loading = false;
 
         coordinator.PeersChanged += Coordinator_PeersChanged;
         coordinator.ConfigChanged += Coordinator_ConfigChanged;
         updateManager.StateChanged += UpdateManager_StateChanged;
+        if (_phoneServer is not null)
+        {
+            _phoneServer.StateChanged += PhoneServer_StateChanged;
+        }
         Closed += SettingsWindow_Closed;
     }
 
@@ -48,6 +55,78 @@ public partial class SettingsWindow : Window
         _coordinator.PeersChanged -= Coordinator_PeersChanged;
         _coordinator.ConfigChanged -= Coordinator_ConfigChanged;
         _updateManager.StateChanged -= UpdateManager_StateChanged;
+        if (_phoneServer is not null)
+        {
+            _phoneServer.StateChanged -= PhoneServer_StateChanged;
+        }
+    }
+
+    private void PhoneServer_StateChanged() => Dispatch(RefreshPhoneServerUi);
+
+    private void RefreshPhoneServerUi()
+    {
+        var running = _phoneServer?.IsRunning == true;
+        var url = _phoneServer?.Url;
+        PhoneServerStatusText.Text = running
+            ? Loc.T("Сервер работает. Откройте ссылку на телефоне в этой же сети:")
+            : Loc.T("Сервер остановлен");
+        PhoneServerButton.Content = Loc.T(running ? "Остановить сервер" : "Запустить сервер");
+        PhoneServerLinkPanel.Visibility = running && !string.IsNullOrWhiteSpace(url)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        PhoneServerUrlBox.Text = url ?? "";
+    }
+
+    private void PhoneServerButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_phoneServer is null)
+        {
+            return;
+        }
+
+        PhoneServerErrorText.Visibility = Visibility.Collapsed;
+        try
+        {
+            if (_phoneServer.IsRunning)
+            {
+                _phoneServer.Stop();
+            }
+            else
+            {
+                _phoneServer.Start();
+            }
+        }
+        catch (Exception ex)
+        {
+            PhoneServerErrorText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            PhoneServerErrorText.Text = Loc.T("Не удалось запустить сервер: ") + Loc.T(ex.Message);
+            PhoneServerErrorText.Visibility = Visibility.Visible;
+        }
+
+        RefreshPhoneServerUi();
+    }
+
+    private void PhoneServerCopyButton_Click(object sender, RoutedEventArgs e)
+    {
+        var url = _phoneServer?.Url;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(url);
+            PhoneServerErrorText.Text = Loc.T("Ссылка скопирована.");
+            PhoneServerErrorText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessBrush");
+            PhoneServerErrorText.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex)
+        {
+            PhoneServerErrorText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            PhoneServerErrorText.Text = Loc.T("Не удалось скопировать ссылку: ") + ex.Message;
+            PhoneServerErrorText.Visibility = Visibility.Visible;
+        }
     }
 
     private void Dispatch(Action action)

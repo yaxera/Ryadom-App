@@ -128,6 +128,10 @@ internal static class Program
         Assert(first.PlayNotificationSounds, "звуковые уведомления включены по умолчанию");
         Equal(AppLanguage.English, first.Language, "язык по умолчанию для первого запуска — английский");
         Assert(!first.LanguageChosen, "первый запуск требует выбора языка");
+        Equal("", first.LastSeenVersion, "версия показа окна «Что нового» изначально не задана");
+        first.LastSeenVersion = "1.5.4";
+        store.Save(first);
+        Equal("1.5.4", store.LoadOrCreate().LastSeenVersion, "версия показа окна «Что нового» сохраняется");
         return Task.CompletedTask;
     }
 

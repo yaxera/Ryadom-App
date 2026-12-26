@@ -1,5 +1,5 @@
 RYADOM — files over local network
-Version 1.5.4 · Windows 10/11 x64
+Version 1.5.5 · Windows 10/11 x64
 ============================================================
 
 WHAT IT IS
@@ -55,10 +55,17 @@ SETTINGS (gear icon)
   (open the latest GitHub release). The choice is saved in Settings and can
   be changed there at any time. You can also check for updates manually with
   the button in Settings.
+  After installing an update, the app shows the “What's new” window once with
+  the changes in that version in the selected interface language.
 • Closing behavior — “Minimize to tray when clicking X”.
 • Sound notifications — short cues for an incoming request, successful send,
   and saving files on the recipient. The “Sound notifications” switch turns
   them on or off.
+  • Receive from phone — click “Start server” in Settings and open the shown
+  link in an Android or iPhone browser on the same network. Choose files on
+  the phone and they will be saved to the receive folder. Stop the server
+  after the transfer; a full exit from the app stops it. The link contains
+  a random token; the connection is not encrypted (HTTP).
 
 OPENING FILES
 • In a completed transfer, click the file name under the status — the file
@@ -83,8 +90,9 @@ SECURITY AND NETWORK
   and trust only your own devices.
 • Settings and the device key are stored locally:
   %LOCALAPPDATA%\Ryadom\config.json
-• UDP port 47820 (computer discovery) and TCP port 47821 (transfer) are used.
-  If TCP port 47821 is busy, a free port is selected.
+  • UDP port 47820 (computer discovery), TCP port 47821 (transfer), and TCP
+  port 47830 for receiving from a phone via a browser are used. If a port is
+  busy, a free port is selected.
 
 IF SOMETHING IS WRONG
 • “No computers online” — check that the app is running on the other computer,

@@ -91,7 +91,7 @@ dotnet workload install android
 dotnet build .\src\Ryadom.Android\Ryadom.Android.csproj -c Release `
   -p:AndroidSdkDirectory=C:\Android\Sdk -p:JavaSdkDirectory=C:\Android\jdk
 
-# Сборка + копирование подписанного APK в dist\Ryadom-1.5.4-android.apk
+# Сборка + копирование подписанного APK в dist\Ryadom-1.5.5-android.apk
 powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 ```
 

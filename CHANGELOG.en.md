@@ -4,6 +4,13 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.5] — 2026-12-26
+
+### Added
+
+- **Receive files from a phone via a browser.** Windows Settings now has a “Receive from phone” section. Start the local server, open the displayed link in an Android or iPhone browser, and choose files. They are saved to the receive folder with protection against overwriting names. The link contains a random token and works while the server is running; the server uses port `47830` (or a free port if it is busy).
+- **“What's new” window after an update.** After installing a new version, the Windows app shows that version's changes once, in the language selected in the app. The text comes from the embedded Russian or English changelog.
+
 ## [1.5.4] — 2026-12-26
 
 ### Changed

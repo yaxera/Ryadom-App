@@ -22,6 +22,7 @@ public sealed class AppConfig
     public bool PlayNotificationSounds { get; set; } = true;
     public AppLanguage Language { get; set; } = AppLanguage.English;
     public bool LanguageChosen { get; set; }
+    public string LastSeenVersion { get; set; } = "";
 }
 
 public sealed class CoordinatorOptions
