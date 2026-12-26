@@ -1,0 +1,253 @@
+[Русский](DETAILS.md) | [English](DETAILS.en.md)
+
+[← Short overview](README.en.md) · [Русский](README.md)
+
+# Ryadom — detailed documentation
+
+A simple app for Windows and Android that transfers files and folders between devices over your local network — no cloud, accounts, or internet required.
+
+[Download the latest release](https://github.com/yaxera/Ryadom-App/releases/latest) · [Source code](https://github.com/yaxera/Ryadom-App)
+
+![Ryadom main window](docs/screenshot-main.png)
+
+## Features
+
+- **Local network discovery** — the app finds other running Ryadom instances on Windows and Android and keeps their online/offline status up to date.
+- **Device icons** — the Windows app distinguishes phones from computers: an Android device gets a smartphone icon, and a Windows device keeps the laptop icon.
+- **Receive files from a phone via a browser** — Windows Settings can start a local server; open its link in an Android or iPhone browser and the files you choose are saved to the computer's receive folder.
+- **“What's new” window after an update** — after a new version is installed, the Windows app shows the list of changes once in the selected interface language.
+- **Drag-and-drop sending** — drag files or folders into the window or choose them with buttons. Folder nesting is preserved.
+- **Recipient selection** — computer cards with availability indicators; you can send only to a computer that is online.
+- **Receive confirmation** — the recipient sees the sender, file list, and total size, then chooses **Accept** or **Decline**.
+- **Trusted computers** — a checkbox in the incoming-transfer window or a switch in Settings. Files from a selected computer are accepted immediately without questions; trust can be revoked at any time.
+- **Receive folder** — defaults to `Downloads\Ryadom` and can be changed in the main window and Settings. Every folder created by the app has a Latin name (`Ryadom`), so paths work the same on any language version of Windows.
+- **Progress and cancellation** — percentage, progress bar, and completion time for sending and receiving; an active transfer can be canceled.
+- **No overwrites** — when names collide, the new file gets a name like `Photo (1).jpg`, while the original remains untouched.
+- **Integrity checks** — SHA-256 of every file is verified before saving. Corrupted data never reaches the receive folder, and temporary files are removed.
+- **Local settings** — computer name, receive folder, device key, and trusted list stay only on this computer.
+- **GitHub updates** — the app checks `yaxera/Ryadom-App` releases at startup and every 6 hours. When a new version is available, an **Update** button appears in the main window. Clicking it opens a choice: **Always automatic** (download, verify SHA-256, install) or **Manual** (open the GitHub release). The choice is saved and can be changed in Settings.
+- **System tray** — on close, the app asks whether to keep running in the tray or exit. The “Always minimize to tray when clicking X” checkbox turns off this prompt; the tray menu contains **Open Ryadom** / **Exit**. While in the tray, the app keeps receiving files.
+- **Sound notifications** — separate short cues for an incoming request, successful sending, and successful saving on the recipient's computer. Sounds can be turned off with a switch in Settings.
+- **Open files from transfer history** — file names in completed transfers become links: click a file and it opens in the default app. On Windows, long lists show the first six files and an **Open folder** link; on Android there is an **All files** button.
+- **Two Windows interface languages** — Russian and English. On first launch the app opens in English and shows a language chooser: **English** or **Русский**. The choice is saved permanently and can be changed later in Settings. The Android interface remains Russian for now.
+- **Android version** — sending, confirmation, trust, sounds, and tap-to-open files work on the phone too, with background operation and notifications. See [Android](#android) (documentation in Russian).
+
+## Quick start
+
+1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.5-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.5-android.apk`.
+2. Run `Ryadom.exe` on two or more computers on the same local network. No installer extraction is needed: `Ryadom.exe` is self-contained and does not require .NET to be installed.
+3. On first launch Windows may ask for network access. Allow access for **private networks**.
+4. Drag files or folders into the send area, choose the computer that appears, and click **Send**.
+5. Confirm the transfer on the other computer. Optionally tick **Accept from this computer without confirmation**.
+
+![Incoming transfer confirmation window](docs/screenshot-offer.png)
+
+If the computers cannot see each other, run `Allow-Firewall.cmd` from the program folder (administrator rights required) or allow `Ryadom.exe` through Windows Firewall for private networks manually. Also check that the network is marked as private and client isolation is disabled on the router.
+
+### Android
+
+The APK targets Android 11 and newer (API 30+), architectures `arm64-v8a` and `x86_64`.
+
+1. Download `Ryadom-1.5.5-android.apk` from the release, open it on the phone, and confirm installation (Android may ask to allow installation from this source).
+2. Connect the phone and computer to the same Wi-Fi network and launch Ryadom on both. On first launch allow notifications — without them background status and requests are not visible while the app is minimized.
+3. On the phone tap **Choose files** or **Choose folder**, select the computer under **Send to**, and tap **Send**. Confirm the transfer on the computer as usual.
+4. Incoming files on Android are saved to **Downloads / Ryadom** (copies in public Downloads) and can be opened directly from the transfer card. Tap a file name to open it in the Android app assigned to that file type.
+5. **Ryadom runs in the background** until you tap **Stop** in the notification or **Остановить приём и выйти** (Stop receiving and exit) in Settings. The app then stops receiving files until the next launch.
+
+On Android the save folder is chosen anew for every accepted transfer: after tapping **Accept**, the Android system file picker opens, where you select a folder (create a new one such as `Ryadom` if needed). Android 11+ does not allow selecting the root of `Downloads` or internal storage itself — choose a folder inside it. Files are received and verified in the app's internal folder, then copied to the selected folder; afterwards they can be opened from the transfer card. Updates on Android are installed manually only: the app checks GitHub and shows a **Download** button that opens the release page; silent APK installation is not allowed without user confirmation.
+
+## How it works
+
+![Sending files with progress](docs/screenshot-progress.png)
+
+Every app instance:
+
+- generates a persistent ECDSA P-256 key; the device ID is the public-key fingerprint;
+- broadcasts a UDP beacon to the local network every 2 seconds (port `47820`) and listens for the same beacons;
+- accepts TCP connections on port `47821` (or a free port if it is busy, announced in the beacon);
+- considers a computer offline after 8 seconds without beacons.
+
+A transfer begins with a signed offer: sender, file list, sizes, and transfer ID. The recipient verifies the signature and that the public key matches the device ID. If the computer is not trusted, a confirmation window is shown; otherwise the transfer is accepted automatically. Files stream over TCP, the recipient periodically confirms progress, and after the last byte it verifies SHA-256 before moving files from a temporary folder into the receive folder.
+
+Trust is bound to the device key (ID), not just its name or IP address. A trusted computer cannot be impersonated by choosing a matching name.
+
+### Ports and firewall
+
+| Purpose | Protocol | Port |
+|---|---|---|
+| Computer discovery | UDP broadcast packets | 47820 |
+| File transfer | TCP | 47821 (fallback: any free port) |
+| Phone upload via browser | TCP, HTTP | 47830 (fallback: any free port) |
+
+Firewall rules in `Allow-Firewall.cmd` are created for `Ryadom.exe` on the “Private network” and “Domain” profiles. No rules are added for public networks.
+
+## Settings and trust
+
+The gear icon in the upper-right corner opens Settings:
+
+- **Computer name** — shown to other users. Saved by **Save** or **Done**.
+- **Where to save files** — the receive folder; you can choose another folder and open it in File Explorer.
+- **Trusted computers** — a list of discovered and already trusted computers with switches. An enabled switch means files from that computer are accepted automatically; disabling it immediately returns to the confirmation prompt.
+
+A computer can also be trusted without an incoming transfer, using its switch in Settings. If a computer is currently offline, it remains in the trusted list and can send files automatically when it returns.
+
+## Receiving files from a phone
+
+In the Windows app open **Settings → Receive from phone** and click **Start server**. The app shows a link like `http://192.168.x.x:47830/?t=…` and a **Copy link** button. Open this link in the phone's browser (Chrome on Android, Safari on iPhone) on the same network, choose one or several files, and click **Send files**.
+
+- Files are saved to the current receive folder; if names collide, a suffix `(1)`, `(2)`, etc. is added.
+- The link contains a random token and works while the server is running. After the transfer click **Stop server**. A full exit from the app stops the server.
+- The default port is `47830`; if it is busy, a free port is chosen. The firewall rule for `Ryadom.exe` allows this traffic; on first launch allow access for private networks (or run `Allow-Firewall.cmd`).
+- The connection is not encrypted (HTTP), so use it only on a trusted local network and do not give the link to strangers.
+- Phones upload individual files, not folders. Nested folders are supported by the native Android↔Windows protocol, not by browser upload.
+
+## Interface language
+
+![First-run language chooser](docs/screenshot-language.png)
+
+- **First launch.** The app opens in English and shows a choice: **English** or **Русский**. After choosing, the language is saved permanently in the profile settings and is not asked again.
+- **Changing language.** Settings has an “Interface language” section with two options. After a change the app restarts automatically and opens in the selected language. When choosing Russian for the first time, the restart happens immediately after clicking.
+- **What is translated.** The entire Windows interface: main window, transfer cards and statuses, incoming request, settings, notifications, close and update dialogs, tray, as well as protocol and error messages. The English interface uses the same data and settings; switching language does not change the device name, history, or trusted computers.
+- **Android** remains in Russian for now.
+- **English paths.** Every folder created by the app has a Latin name: `%USERPROFILE%\Downloads\Ryadom`, `%LOCALAPPDATA%\Ryadom`, and the temporary folder `ryadom-temp`. If the legacy receive folder `Downloads\Рядом` is found during an update, the app moves it to `Downloads\Ryadom`; old files are not deleted if a name conflict occurs.
+
+## Updates and tray
+
+The app queries the public GitHub API (`repos/yaxera/Ryadom-App/releases/latest`) at startup (after 1.5 seconds) and then every 6 hours. Drafts and pre-releases are ignored. Numeric versions from tags (`vX.Y.Z`) are compared; an untagged build or an older version is not considered an update. If GitHub is unavailable, the app keeps working normally, and the check result is visible in Settings.
+
+![Update and closing behavior settings](docs/screenshot-updates.png)
+
+- **Manual mode (default).** When a new version is released, the main window shows a banner with an **Update** button. Clicking opens an “Update available” window with **Always automatic** or **Manual**. The first option saves automatic mode and starts the download immediately; the second saves manual mode and opens the latest GitHub release page, where you download and replace the file manually.
+- **Automatic mode “Always automatic”.** The app downloads `Ryadom.exe` from the release, verifies SHA-256 (from `SHA256SUMS.txt` or the GitHub asset digest), and starts installation. An automatic restart happens only when there are no active transfers, selected files, or open dialogs in the main window; otherwise the update waits and installs after these finish. While the app is hidden in tray it does not restart itself — you can return to the window and click **Restart**. If automatic mode is already selected in Settings, new versions are downloaded automatically without an extra question.
+- **Changing mode.** The choice window saves its decision in Settings (the **Updates** section). There you can switch between **Manual** and **Always automatic** at any time; switching to automatic immediately downloads a found update. Switching to manual cancels an active download, while the update remains available through **Update**.
+- **Installation.** A temporary copy of the app waits for the old process to exit, copies the verified EXE next to the target file, and atomically replaces `Ryadom.exe`. Automatic installation works only for a published single-file build and only if the app folder is writable; otherwise the **GitHub** button remains for manual updates.
+- **Tray.** Clicking the close (X) button without the checkbox shows “Close the Ryadom window?” with **Keep in tray** or **Exit the app**. The “Always minimize to tray when clicking X” setting is saved and also available in Settings. Clicking the tray icon or launching the app again opens the window. To exit completely, use the tray icon menu.
+
+![Close window prompt](docs/screenshot-tray.png)
+
+A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.5 release is prepared this way. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top. The release description lists what was actually done and changed.
+
+![Update installation method chooser](docs/screenshot-update-choice.png)
+
+## “What's new” window after an update
+
+After installing a new version, the Windows app shows a **What's new** window once with the changes in that version. The text comes from the embedded changelog: for Russian, the current-version section of `CHANGELOG.md`; for English, `CHANGELOG.en.md`. The window language matches the selected interface language. It is not shown on a fresh new install; when an existing profile is updated, it appears once, after which the version is remembered in `config.json`.
+
+## Sounds and opening files
+
+`assets/sounds` contains three original short WAV cues embedded in the app:
+
+| Event | Sound |
+|---|---|
+| Incoming transfer request (confirmation window) | `request.wav` — a soft ascending arpeggio |
+| Files successfully delivered to the recipient's computer | `sent.wav` — a short ascending cue on the sender |
+| Files successfully received and saved | `received.wav` — a warm cue on the recipient |
+
+The request sound plays once per incoming request. The completion sound plays once per transfer when it reaches Delivered / Saved. If the app is minimized to tray, sounds keep working; when a transfer request arrives, the confirmation window opens automatically. The **Sound notifications** switch is in Settings and is enabled by default. If an audio device is unavailable, file transfers are not interrupted.
+
+In a completed transfer card, file names appear as links under the status. Clicking a file opens it through `Process.Start(..., UseShellExecute = true)` in the app assigned by Windows for that file type. Incoming transfers use their actual paths after name conflicts are resolved (`Photo (1).jpg`); outgoing transfers use the original files. If a file was moved or deleted, the app shows a warning. Transfers with more than six files show the first six links, the number of remaining files, and an **Open folder** button.
+
+## Where data is stored
+
+- Settings, device key, and trusted list: `%LOCALAPPDATA%\Ryadom\config.json`.
+- Incoming files: `%USERPROFILE%\Downloads\Ryadom` (or a folder you choose).
+- Downloaded updates and the temporary installer: `%LOCALAPPDATA%\Ryadom\updates`.
+- Transfer history and interim UI state live until the app closes; temporary files of unfinished transfers are removed immediately after an error or cancellation.
+- The app creates no autostart entries and installs no services.
+
+## Limitations and security
+
+- Windows 10/11 x64 and Android 11+ (see Android above). The Windows interface is available in Russian and English; the Android interface is still Russian-only.
+- Transfers go directly over the local network **without encryption**. Do not use the app for confidential data on public or untrusted networks. Trust protects against sender impersonation, but not against network traffic sniffing.
+- There is no resume after a connection loss and no bandwidth limiting. The app must be open or minimized to tray; after a full exit, receiving files is unavailable.
+- Automatic updates do not run from a debug build or when the folder containing `Ryadom.exe` is not writable. If download or SHA-256 verification fails, retry or download the release manually.
+- At most 20,000 files per transfer. Empty folders, hidden and system files, and reparse points are not transferred.
+- On cancellation or an error on the recipient side, partially written files are not saved. On the sender side, cancellation immediately marks the transfer canceled; the recipient sees that the sender interrupted the transfer.
+- History of the last 60 transfers in the current session is not saved between launches. The list of recently seen offline computers also lives until restart (trusted devices are persisted).
+
+## Building from source
+
+Windows requires Windows 10/11 x64 and .NET SDK 8 or 9; no external NuGet packages are used. Android additionally requires the .NET `android` workload, JDK 17, Android SDK 35, and the `Xamarin.AndroidX.Core` NuGet package.
+
+```powershell
+# Get the source
+git clone https://github.com/yaxera/Ryadom-App.git
+cd Ryadom-App
+
+# Build and run the app from source
+dotnet run --project .\src\Ryadom.App\Ryadom.App.csproj -c Release
+
+# Run integration tests (12 scenarios)
+dotnet run --project .\tests\Ryadom.IntegrationTests\Ryadom.IntegrationTests.csproj -c Release
+
+# Publish the self-contained Ryadom.exe and build the ZIP
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+
+# Build and sign the Android APK
+powershell -ExecutionPolicy Bypass -File .\build-android.ps1
+```
+
+`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.5-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
+
+`build-android.ps1` builds `net9.0-android` and copies the signed APK to `dist\Ryadom-1.5.5-android.apk`. It expects Android SDK at `C:\Android\Sdk` and JDK at `C:\Android\jdk` (override with `-SdkDirectory` and `-JdkDirectory`). The signing key defaults to `%USERPROFILE%\.android\ryadom-release.keystore`, and the password is read from `RYADOM_ANDROID_KEYSTORE_PASSWORD` or from `ryadom-release-password.txt` next to the key. The private key and password are not part of the repository; without them the script builds a debug-signed APK suitable for testing only. Use the same key when installing updates over an existing version.
+
+On every push to `main` and every pull request, GitHub Actions (`.github/workflows/build.yml`) builds the solution, runs the integration tests, and uploads the portable build as an artifact.
+
+### Project structure
+
+| Path | Purpose |
+|---|---|
+| [src/Ryadom.Core](src/Ryadom.Core) | Discovery, protocol, cryptography, send/receive, configuration |
+| [src/Ryadom.App](src/Ryadom.App) | WPF interface: main window, incoming transfer, settings, localization |
+| [src/Ryadom.Tray](src/Ryadom.Tray) | System tray icon and its menu (WinForms host) |
+| [src/Ryadom.Android](src/Ryadom.Android) | Native Android interface on .NET for Android: activity, foreground service, sounds, file picker, settings |
+| [tests/Ryadom.IntegrationTests](tests/Ryadom.IntegrationTests) | Console integration test suite |
+| [tests/Ryadom.PeerFixture](tests/Ryadom.PeerFixture) | Headless peer for manual interface testing |
+| [assets](assets) | Icon, logo, sounds |
+| [packaging](packaging) | User guide and firewall script |
+| `dist/` | Local ready build and archive (created by `build.ps1`, not in Git) |
+| [build.ps1](build.ps1) | Build, tests, publishing, packaging |
+| [build-android.ps1](build-android.ps1) | Build and signing of the Android APK |
+
+### Documentation and localization
+
+Russian is the base language for documentation and releases. [README.md](README.md) contains the concise essentials, while details and all capabilities are in [DETAILS.md](DETAILS.md). Full English translations: [README.en.md](README.en.md) and [DETAILS.en.md](DETAILS.en.md); language switch links are at the very top of the files. The changelog is duplicated too: [CHANGELOG.md](CHANGELOG.md) (Russian) and [CHANGELOG.en.md](CHANGELOG.en.md) (English). Every new GitHub Release description explains what was actually done, first in Russian, then in English, with switch links at the top. In the Windows app the base interface strings are Russian, while the English translation is applied through the embedded dictionary `src/Ryadom.App/LocalizationEnglish.json`; the Android interface is not translated yet.
+
+### Protocol
+
+The exchange uses binary frames: 4-byte big-endian length + UTF-8 JSON for control messages; file contents are sent as a raw stream right after the offer is accepted. Control messages: `offer`, `accept`, `decline`, `progress`, `finish`, `complete`, `error`, `cancel`. Offers are signed with ECDSA P-256; in `finish` the sender sends the SHA-256 of every file, and the recipient compares them before moving files into the receive folder. Protocol version is 1.
+
+## Verification
+
+The integration suite checks:
+
+1. creation and persistence of the key/configuration;
+2. discovery, renaming, and going offline;
+3. the full transfer flow: confirmation, progress, nested folders, an empty file, Cyrillic names, name conflicts, and local file paths for click-to-open;
+4. decline, remembering trust, automatic receiving, and revoking trust;
+5. cancellation of waiting for consent and timeout;
+6. path traversal and public-key substitution for a trusted device;
+7. detection of corrupted data;
+8. cancellation by the recipient with sender notification and cleanup of temporary files;
+9. persistence of update-mode and tray settings, and the language setting;
+10. GitHub release checking, version comparison, and pre-release/404 handling;
+11. update download with SHA-256 verification (including rejection on mismatch);
+12. atomic replacement of the update EXE and absence of temporary files afterwards.
+
+The UI was additionally checked in a real run: incoming offer, accepting with trust, automatic receive, decline, changing name and receive folder, trust switch, progress, cancellation, offline indicator, resizing and maximizing the window. For 1.1.0, the update mode switch, close prompt, always-to-tray checkbox, minimizing to tray, restoring the window by launching again, and full exit were checked manually. For 1.2.0, sound resources on request and completion, the sound switch, and opening incoming and outgoing files by click in the default Windows app were checked. For 1.3.0, on a temporary release we checked the update chooser on clicking Update, saving Manual with GitHub opened, Always automatic starting the download, and changing the mode in Settings. For 1.4.0, the Android version was built and signed with a separate release key; its manifest, embedded resources, and shared-with-Windows `Ryadom.Core` were checked (12 integration tests). Launching the APK on a physical device or emulator was not checked in this environment: no Android device was connected, and software x86_64 emulation without hardware virtualization did not boot.
+
+For 1.5.0, we manually checked a fresh-profile first launch in English with the language chooser; persistent storage of the choice; choosing Russian in the first window with automatic restart; switching language in Settings both ways; complete absence of Russian strings in the main window, Settings, close prompt, incoming request, and transfer cards in English; correct updates of bound data (status “Waiting for your response” changes to “Saved to …” after accepting) after localization; English Maximize/Restore captions; and the receive path `Downloads\Ryadom`. Core automated tests (12 scenarios) were extended to verify the default language, saving it, and the Latin receive path.
+
+For 1.5.1, the Android version was rebuilt and signed: it adds save-folder selection on accept through the SAF picker and fixes UDP discovery startup on Android. Compilation, signature, and manifest were checked; running on a physical Android device is still unavailable in this environment, so the fixes on a specific phone require user verification.
+
+For 1.5.2, the Android version was rebuilt and signed: the incorrect free-space check against the system partition was removed, the SAF folder is chosen anew on every accepted transfer, and unicast hello probes across the Wi-Fi subnet plus more resilient UDP receiving were added. Core automated tests: 12/12; the APK was checked by signature, manifest, and version. Running on a real Android device is unavailable in this environment, so final verification is on the user's phone.
+
+For 1.5.3, a fallback TCP `discover`/`discover-reply` search and device-type reporting were added; the Windows app now shows a smartphone icon for an Android device. Core automated tests: 12/12; the `discover` TCP reply on the Windows build and the signed APK build were checked locally. Running on a real Android device is still unavailable in this environment.
+
+For 1.5.4, the Android main-screen layout was fixed: the device list, file selection, and transfers section are now visible, and the recipients header has a “Find devices” button. Core automated tests: 12/12; the APK is built and signed; running on a real Android device is unavailable in this environment.
+
+For 1.5.5, the local phone upload server, its English and Russian pages, uploads with Cyrillic names, name-conflict and path-traversal protection, rejection of a wrong token, the main-window notice, and the What's New window in both languages were checked: it appears once after an update and is not shown again. Core automated tests: 12/12.
+
+## License
+
+The project is distributed under the [MIT](LICENSE) license.
