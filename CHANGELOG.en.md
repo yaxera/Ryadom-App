@@ -4,6 +4,15 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.2] — 2026-12-26
+
+### Fixed
+
+- **Android: “not enough free space” error.** `DriveInfo` on Android checked the system `/` partition instead of the space available for the actual write, so transfers were rejected regardless of the chosen folder. The `DriveInfo` free-space check is now skipped on Android: files are received into the app's internal folder and then copied to the user-selected SAF folder.
+- **Android: choose a folder on every accept.** Removed the standard-folder and previously-chosen-folder options. After tapping Accept, the Android system file manager opens every time, and the selected folder is used for that transfer. Android 11+ does not allow selecting the `Downloads` root itself — choose a folder inside it.
+- **Android: computer discovery.** Added unicast hello probes across the Wi-Fi `/24` subnet (every few cycles and immediately on Refresh) to work around Wi-Fi drivers that filter UDP broadcasts. UDP receiving now uses the more compatible `ReceiveAsync()` without a CancellationToken, and a single unexpected platform failure no longer stops discovery. If the Windows computer already sees the phone, the updated Android app can now also receive the computer's direct reply.
+- Windows and Android application versions bumped to 1.5.2; the Windows build is rebuilt with the same `Ryadom.Core`. The Android interface remains Russian.
+
 ## [1.5.1] — 2026-12-26
 
 ### Fixed

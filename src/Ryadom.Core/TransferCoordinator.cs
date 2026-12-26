@@ -145,7 +145,8 @@ public sealed class TransferCoordinator : IDisposable
                 _udpPort,
                 _options.ExtraDiscoveryTargets,
                 _options.AnnounceInterval,
-                _options.PeerTimeout);
+                _options.PeerTimeout,
+                _options.EnableSubnetProbes);
             discovery.PeersChanged += OnDiscoveryPeersChanged;
             _discovery = discovery;
 
@@ -1671,6 +1672,14 @@ public sealed class TransferCoordinator : IDisposable
 
     private static bool HasEnoughFreeSpace(string folder, long required)
     {
+        if (OperatingSystem.IsAndroid())
+        {
+            // DriveInfo("/") reports the read-only system partition or zero free space on
+            // Android, while the actual receive folder lives on shared storage. Let the
+            // write itself decide instead of rejecting every transfer.
+            return true;
+        }
+
         try
         {
             var root = Path.GetPathRoot(Path.GetFullPath(folder));

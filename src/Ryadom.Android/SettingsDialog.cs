@@ -82,9 +82,9 @@ internal static class SettingsDialog
         AddSectionTitle(ctx, content, "Куда сохранять");
         var folderCard = Ui.Card(ctx, Ui.Quiet, 15, 12);
         content.AddView(folderCard, SectionParams(ctx));
-        folderCard.AddView(Ui.Text(ctx, "Загрузки / Ryadom — по умолчанию", 14f, Ui.Ink, bold: true));
+        folderCard.AddView(Ui.Text(ctx, "Выбор папки при каждой передаче", 14f, Ui.Ink, bold: true));
         var folderHint = Ui.Text(ctx,
-            "При принятии передачи нажмите «Принять» и выберите папку: «Загрузки / Ryadom», ранее выбранную папку или «Выбрать другую папку…». Внутри приложения файл можно открыть сразу после получения.",
+            "После нажатия «Принять» откроется системный выбор папки для сохранения. Android не разрешает выбрать корень «Загрузки» — выберите или создайте папку внутри него. Внутри приложения файл можно открыть сразу после получения.",
             11.5f, Ui.Muted);
         folderHint.SetLineSpacing(0, 1.12f);
         var folderHintParams = new LinearLayout.LayoutParams(
@@ -232,7 +232,7 @@ internal static class SettingsDialog
         AddSectionTitle(ctx, content, "Обновления");
         var updateCard = Ui.Card(ctx, Ui.Quiet, 15, 12);
         content.AddView(updateCard, SectionParams(ctx));
-        updateCard.AddView(Ui.Text(ctx, "Установлена версия 1.5.1", 13.5f, Ui.Ink, bold: true));
+        updateCard.AddView(Ui.Text(ctx, "Установлена версия 1.5.2", 13.5f, Ui.Ink, bold: true));
         var updateHint = Ui.Text(ctx,
             "Android устанавливает новую версию только после вашего подтверждения. Приложение проверит GitHub и предложит открыть релиз с APK.",
             11.5f, Ui.Muted);

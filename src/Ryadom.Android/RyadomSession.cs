@@ -48,7 +48,6 @@ public sealed class RyadomSession : IDisposable
     private readonly HashSet<string> _exportedTransfers = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _pendingLock = new();
     private readonly List<OfferRequest> _pendingOffers = new();
-    private readonly ISharedPreferences _preferences;
     private readonly object _destinationLock = new();
     private readonly Dictionary<string, (string Uri, string Name)> _transferDestinations = new();
     private WifiManager.MulticastLock? _multicastLock;
@@ -66,8 +65,6 @@ public sealed class RyadomSession : IDisposable
     public string UpdateStatus => _updateStatus;
     public bool IsCheckingUpdates => _checkingUpdates;
     public string? StartupError { get; private set; }
-    public string? SavedReceiveTreeUri { get; private set; }
-    public string SavedReceiveTreeName { get; private set; } = "";
 
     public event Action<IReadOnlyList<PeerInfo>>? PeersChanged;
     public event Action<TransferSnapshot>? TransferChanged;
@@ -80,9 +77,6 @@ public sealed class RyadomSession : IDisposable
     private RyadomSession(Context context)
     {
         _context = context.ApplicationContext ?? context;
-        _preferences = _context.GetSharedPreferences("ryadom_destinations", FileCreationMode.Private)!;
-        SavedReceiveTreeUri = _preferences.GetString("receive_tree_uri", null);
-        SavedReceiveTreeName = _preferences.GetString("receive_tree_name", null) ?? "";
         var filesRoot = _context.FilesDir?.AbsolutePath ?? _context.CacheDir!.AbsolutePath;
         var externalRoot = _context.GetExternalFilesDir(null)?.AbsolutePath;
         ReceiveFolder = Path.Combine(string.IsNullOrWhiteSpace(externalRoot) ? filesRoot : externalRoot, "Ryadom");
@@ -94,7 +88,7 @@ public sealed class RyadomSession : IDisposable
         EnsureInitialConfig();
 
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        _updateService = new UpdateService(_http, new Version(1, 5, 1));
+        _updateService = new UpdateService(_http, new Version(1, 5, 2));
         _soundPool = BuildSoundPool();
         _sounds[SoundCue.Request] = _soundPool.Load(_context, Resource.Raw.request, 1);
         _sounds[SoundCue.Sent] = _soundPool.Load(_context, Resource.Raw.sent, 1);
@@ -113,7 +107,8 @@ public sealed class RyadomSession : IDisposable
 
         Coordinator = new TransferCoordinator(_store, new CoordinatorOptions
         {
-            ExtraDiscoveryTargets = extraTargets
+            ExtraDiscoveryTargets = extraTargets,
+            EnableSubnetProbes = true
         });
         Coordinator.PeersChanged += peers => PeersChanged?.Invoke(peers);
         Coordinator.TransfersChanged += OnTransferChanged;
@@ -228,22 +223,8 @@ public sealed class RyadomSession : IDisposable
     }
 
     /// <summary>
-    /// Remembers an optional SAF folder chosen by the user for future incoming transfers.
-    /// An empty value means the default public Downloads/Ryadom destination.
-    /// </summary>
-    public void SaveReceiveTree(string uri, string name)
-    {
-        SavedReceiveTreeUri = uri;
-        SavedReceiveTreeName = string.IsNullOrWhiteSpace(name) ? "Выбранная папка" : name.Trim();
-        var editor = _preferences.Edit()!;
-        editor.PutString("receive_tree_uri", SavedReceiveTreeUri);
-        editor.PutString("receive_tree_name", SavedReceiveTreeName);
-        editor.Apply();
-    }
-
-    /// <summary>
     /// Accepts an incoming offer and binds this transfer to the selected SAF destination.
-    /// Pass null to save via MediaStore into public Downloads/Ryadom.
+    /// Normal Android flow always passes a SAF folder chosen by the user for this transfer.
     /// </summary>
     public bool AcceptOffer(string transferId, bool remember, string? destinationTreeUri = null, string? destinationTreeName = null)
     {

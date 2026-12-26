@@ -22,6 +22,7 @@ public sealed class DiscoveryService : IDisposable
     private readonly object _notifyGate = new();
     private readonly Dictionary<string, PeerState> _peers = new(StringComparer.OrdinalIgnoreCase);
     private readonly IReadOnlyList<IPEndPoint> _extraTargets;
+    private readonly bool _enableSubnetProbes;
     private readonly TimeSpan _announceInterval;
     private readonly TimeSpan _peerTimeout;
     private readonly int _udpPort;
@@ -36,6 +37,7 @@ public sealed class DiscoveryService : IDisposable
     private int _selfTcpPort;
     private bool _disposed;
     private bool _started;
+    private int _announceCount;
 
     public event Action<IReadOnlyList<PeerInfo>>? PeersChanged;
 
@@ -47,7 +49,8 @@ public sealed class DiscoveryService : IDisposable
         int udpPort,
         IReadOnlyList<IPEndPoint>? extraTargets = null,
         TimeSpan? announceInterval = null,
-        TimeSpan? peerTimeout = null)
+        TimeSpan? peerTimeout = null,
+        bool enableSubnetProbes = false)
     {
         _selfId = selfId;
         _selfName = selfName;
@@ -55,6 +58,7 @@ public sealed class DiscoveryService : IDisposable
         _selfTcpPort = selfTcpPort;
         _udpPort = udpPort;
         _extraTargets = extraTargets ?? Array.Empty<IPEndPoint>();
+        _enableSubnetProbes = enableSubnetProbes;
         _announceInterval = announceInterval ?? TimeSpan.FromSeconds(2);
         _peerTimeout = peerTimeout ?? TimeSpan.FromSeconds(8);
     }
@@ -107,7 +111,7 @@ public sealed class DiscoveryService : IDisposable
     {
         if (_started && !_disposed)
         {
-            _ = AnnounceNowAsync();
+            _ = AnnounceNowAsync(forceSubnetProbes: true);
         }
     }
 
@@ -180,7 +184,7 @@ public sealed class DiscoveryService : IDisposable
         }
     }
 
-    private async Task AnnounceNowAsync()
+    private async Task AnnounceNowAsync(bool forceSubnetProbes = false)
     {
         if (_disposed || !_started)
         {
@@ -232,6 +236,33 @@ public sealed class DiscoveryService : IDisposable
                     break;
                 }
             }
+
+            if (_enableSubnetProbes &&
+                (forceSubnetProbes || (Interlocked.Increment(ref _announceCount) - 1) % 3 == 0))
+            {
+                // Some Android Wi-Fi drivers do not deliver limited or directed UDP broadcasts.
+                // A light unicast hello sweep of the phone's /24 also lets Windows peers reply
+                // directly and works as a fallback when broadcasts are filtered.
+                foreach (var endpoint in BuildSubnetProbeTargets())
+                {
+                    if (_disposed || _udp is null)
+                    {
+                        break;
+                    }
+
+                    try
+                    {
+                        await _udp.SendAsync(bytes, bytes.Length, endpoint).ConfigureAwait(false);
+                    }
+                    catch (SocketException)
+                    {
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                        break;
+                    }
+                }
+            }
         }
         catch (OperationCanceledException)
         {
@@ -240,6 +271,79 @@ public sealed class DiscoveryService : IDisposable
         {
             _sendLock.Release();
         }
+    }
+
+    private IEnumerable<IPEndPoint> BuildSubnetProbeTargets()
+    {
+        var probes = new List<IPEndPoint>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (nic.OperationalStatus != OperationalStatus.Up ||
+                    nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                {
+                    continue;
+                }
+
+                var interfaceName = nic.Name ?? "";
+                var isWifi = nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ||
+                             interfaceName.StartsWith("wlan", StringComparison.OrdinalIgnoreCase) ||
+                             interfaceName.StartsWith("wifi", StringComparison.OrdinalIgnoreCase);
+                if (!isWifi)
+                {
+                    continue;
+                }
+
+                IPInterfaceProperties properties;
+                try
+                {
+                    properties = nic.GetIPProperties();
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (var unicast in properties.UnicastAddresses)
+                {
+                    if (unicast.Address.AddressFamily != AddressFamily.InterNetwork ||
+                        IPAddress.IsLoopback(unicast.Address))
+                    {
+                        continue;
+                    }
+
+                    var b = unicast.Address.GetAddressBytes();
+                    var isPrivate = b[0] == 10 ||
+                                    (b[0] == 172 && b[1] is >= 16 and <= 31) ||
+                                    (b[0] == 192 && b[1] == 168);
+                    if (!isPrivate || (b[0] == 169 && b[1] == 254))
+                    {
+                        continue;
+                    }
+
+                    for (var host = 1; host <= 254; host++)
+                    {
+                        if (host == b[3])
+                        {
+                            continue;
+                        }
+
+                        var candidate = new IPAddress(new[] { b[0], b[1], b[2], (byte)host });
+                        if (seen.Add(candidate.ToString()))
+                        {
+                            probes.Add(new IPEndPoint(candidate, _udpPort));
+                        }
+                    }
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return probes;
     }
 
     private async Task SendReplyAsync(IPEndPoint endpoint)
@@ -403,7 +507,9 @@ public sealed class DiscoveryService : IDisposable
             UdpReceiveResult result;
             try
             {
-                result = await _udp!.ReceiveAsync(token).ConfigureAwait(false);
+                // Use the non-token overload: it is the most reliable receive path across
+                // Windows and Android runtimes. Disposal closes the socket to unblock it.
+                result = await _udp!.ReceiveAsync().ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -425,6 +531,21 @@ public sealed class DiscoveryService : IDisposable
                 try
                 {
                     await Task.Delay(50, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+
+                continue;
+            }
+            catch (Exception) when (!token.IsCancellationRequested)
+            {
+                // Never let one unexpected platform-specific receive failure stop
+                // discovery for the rest of the session.
+                try
+                {
+                    await Task.Delay(100, token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {

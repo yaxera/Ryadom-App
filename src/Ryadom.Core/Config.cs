@@ -29,6 +29,7 @@ public sealed class CoordinatorOptions
     public int? TcpPortOverride { get; init; }
     public int? UdpPortOverride { get; init; }
     public IReadOnlyList<IPEndPoint> ExtraDiscoveryTargets { get; init; } = Array.Empty<IPEndPoint>();
+    public bool EnableSubnetProbes { get; init; }
     public TimeSpan AnnounceInterval { get; init; } = TimeSpan.FromSeconds(2);
     public TimeSpan PeerTimeout { get; init; } = TimeSpan.FromSeconds(8);
     public TimeSpan ConsentTimeout { get; init; } = TimeSpan.FromMinutes(2);

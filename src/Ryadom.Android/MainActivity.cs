@@ -1498,7 +1498,7 @@ public sealed class MainActivity : Activity
         view.AddView(remember, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
         var hint = Ui.Text(this, "Доверие можно отозвать в настройках. Пустые папки не передаются.", 11.5f, Ui.Muted);
-        hint.Text = "После нажатия «Принять» можно выбрать папку для сохранения. Пустые папки не передаются.";
+        hint.Text = "После нажатия «Принять» откроется системный выбор папки. Android не разрешает выбирать корень «Загрузки» — выберите или создайте папку внутри него. Пустые папки не передаются.";
         hint.SetLineSpacing(0, 1.1f);
         view.AddView(hint, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
@@ -1527,7 +1527,10 @@ public sealed class MainActivity : Activity
             _offerDialogOpen = false;
             if (proceedToDestination)
             {
-                ShowSaveDestinationDialog(offer, rememberValue);
+                _offerAwaitingDestination = offer;
+                _offerRemember = rememberValue;
+                _destinationDialogOpen = true;
+                LaunchReceiveFolderPicker();
             }
             else
             {
@@ -1538,59 +1541,6 @@ public sealed class MainActivity : Activity
         dialog.SetOnCancelListener(new CancelListener(() =>
         {
             _session?.Coordinator.RespondToOffer(offer.TransferId, false, false);
-        }));
-        dialog.Show();
-    }
-
-    private void ShowSaveDestinationDialog(OfferRequest offer, bool remember)
-    {
-        if (_session is null)
-        {
-            return;
-        }
-
-        var labels = new List<string> { "Загрузки / Ryadom" };
-        var savedUri = _session.SavedReceiveTreeUri;
-        var savedName = _session.SavedReceiveTreeName;
-        var hasSaved = !string.IsNullOrWhiteSpace(savedUri);
-        if (hasSaved)
-        {
-            labels.Add($"Сохранённая папка: {(string.IsNullOrWhiteSpace(savedName) ? "Выбранная папка" : savedName)}");
-        }
-
-        labels.Add("Выбрать другую папку…");
-        var handled = false;
-        _destinationDialogOpen = true;
-        var builder = new AlertDialog.Builder(this)
-            .SetTitle("Куда сохранить файлы?")
-            .SetItems(labels.ToArray(), (_, e) =>
-            {
-                handled = true;
-                var choice = e.Which;
-                if (choice == 0)
-                {
-                    CompleteOfferAccept(offer, remember, null, null);
-                    return;
-                }
-
-                if (hasSaved && choice == 1)
-                {
-                    CompleteOfferAccept(offer, remember, savedUri, savedName);
-                    return;
-                }
-
-                _offerAwaitingDestination = offer;
-                _offerRemember = remember;
-                LaunchReceiveFolderPicker();
-            });
-        var dialog = builder.Create();
-        dialog.SetOnDismissListener(new DismissListener(() =>
-        {
-            if (!handled && _offerAwaitingDestination is null)
-            {
-                _destinationDialogOpen = false;
-                ShowNextPendingOffer();
-            }
         }));
         dialog.Show();
     }
@@ -1654,7 +1604,6 @@ public sealed class MainActivity : Activity
                 folderName = folderName[..60];
             }
 
-            _session.SaveReceiveTree(treeUri.ToString()!, folderName);
             var offer = _offerAwaitingDestination;
             var remember = _offerRemember;
             _offerAwaitingDestination = null;

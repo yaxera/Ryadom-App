@@ -29,7 +29,7 @@ A simple app for Windows and Android that transfers files and folders between de
 
 ## Quick start
 
-1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.1-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.1-android.apk`.
+1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.2-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.2-android.apk`.
 2. Run `Ryadom.exe` on two or more computers on the same local network. No installer extraction is needed: `Ryadom.exe` is self-contained and does not require .NET to be installed.
 3. On first launch Windows may ask for network access. Allow access for **private networks**.
 4. Drag files or folders into the send area, choose the computer that appears, and click **Send**.
@@ -43,13 +43,13 @@ If the computers cannot see each other, run `Allow-Firewall.cmd` from the progra
 
 The APK targets Android 11 and newer (API 30+), architectures `arm64-v8a` and `x86_64`.
 
-1. Download `Ryadom-1.5.1-android.apk` from the release, open it on the phone, and confirm installation (Android may ask to allow installation from this source).
+1. Download `Ryadom-1.5.2-android.apk` from the release, open it on the phone, and confirm installation (Android may ask to allow installation from this source).
 2. Connect the phone and computer to the same Wi-Fi network and launch Ryadom on both. On first launch allow notifications — without them background status and requests are not visible while the app is minimized.
 3. On the phone tap **Choose files** or **Choose folder**, select the computer under **Send to**, and tap **Send**. Confirm the transfer on the computer as usual.
 4. Incoming files on Android are saved to **Downloads / Ryadom** (copies in public Downloads) and can be opened directly from the transfer card. Tap a file name to open it in the Android app assigned to that file type.
 5. **Ryadom runs in the background** until you tap **Stop** in the notification or **Остановить приём и выйти** (Stop receiving and exit) in Settings. The app then stops receiving files until the next launch.
 
-On Android you can choose the save folder when accepting a transfer: after tapping **Accept**, a **“Where to save the files?”** window offers Downloads / Ryadom, the previously chosen folder, and **Choose another folder…** (the Android system file picker). The last chosen folder is remembered for future transfers; by default files are copied to Downloads / Ryadom. Updates on Android are installed manually only: the app checks GitHub and shows a **Download** button that opens the release page; silent APK installation is not allowed without user confirmation.
+On Android the save folder is chosen anew for every accepted transfer: after tapping **Accept**, the Android system file picker opens, where you select a folder (create a new one such as `Ryadom` if needed). Android 11+ does not allow selecting the root of `Downloads` or internal storage itself — choose a folder inside it. Files are received and verified in the app's internal folder, then copied to the selected folder; afterwards they can be opened from the transfer card. Updates on Android are installed manually only: the app checks GitHub and shows a **Download** button that opens the release page; silent APK installation is not allowed without user confirmation.
 
 ## How it works
 
@@ -109,7 +109,7 @@ The app queries the public GitHub API (`repos/yaxera/Ryadom-App/releases/latest`
 
 ![Close window prompt](docs/screenshot-tray.png)
 
-A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.1 release is prepared this way. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top.
+A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.2 release is prepared this way. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top.
 
 ![Update installation method chooser](docs/screenshot-update-choice.png)
 
@@ -167,9 +167,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 ```
 
-`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.1-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
+`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.2-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
 
-`build-android.ps1` builds `net9.0-android` and copies the signed APK to `dist\Ryadom-1.5.1-android.apk`. It expects Android SDK at `C:\Android\Sdk` and JDK at `C:\Android\jdk` (override with `-SdkDirectory` and `-JdkDirectory`). The signing key defaults to `%USERPROFILE%\.android\ryadom-release.keystore`, and the password is read from `RYADOM_ANDROID_KEYSTORE_PASSWORD` or from `ryadom-release-password.txt` next to the key. The private key and password are not part of the repository; without them the script builds a debug-signed APK suitable for testing only. Use the same key when installing updates over an existing version.
+`build-android.ps1` builds `net9.0-android` and copies the signed APK to `dist\Ryadom-1.5.2-android.apk`. It expects Android SDK at `C:\Android\Sdk` and JDK at `C:\Android\jdk` (override with `-SdkDirectory` and `-JdkDirectory`). The signing key defaults to `%USERPROFILE%\.android\ryadom-release.keystore`, and the password is read from `RYADOM_ANDROID_KEYSTORE_PASSWORD` or from `ryadom-release-password.txt` next to the key. The private key and password are not part of the repository; without them the script builds a debug-signed APK suitable for testing only. Use the same key when installing updates over an existing version.
 
 On every push to `main` and every pull request, GitHub Actions (`.github/workflows/build.yml`) builds the solution, runs the integration tests, and uploads the portable build as an artifact.
 
@@ -219,6 +219,8 @@ The UI was additionally checked in a real run: incoming offer, accepting with tr
 For 1.5.0, we manually checked a fresh-profile first launch in English with the language chooser; persistent storage of the choice; choosing Russian in the first window with automatic restart; switching language in Settings both ways; complete absence of Russian strings in the main window, Settings, close prompt, incoming request, and transfer cards in English; correct updates of bound data (status “Waiting for your response” changes to “Saved to …” after accepting) after localization; English Maximize/Restore captions; and the receive path `Downloads\Ryadom`. Core automated tests (12 scenarios) were extended to verify the default language, saving it, and the Latin receive path.
 
 For 1.5.1, the Android version was rebuilt and signed: it adds save-folder selection on accept through the SAF picker and fixes UDP discovery startup on Android. Compilation, signature, and manifest were checked; running on a physical Android device is still unavailable in this environment, so the fixes on a specific phone require user verification.
+
+For 1.5.2, the Android version was rebuilt and signed: the incorrect free-space check against the system partition was removed, the SAF folder is chosen anew on every accepted transfer, and unicast hello probes across the Wi-Fi subnet plus more resilient UDP receiving were added. Core automated tests: 12/12; the APK was checked by signature, manifest, and version. Running on a real Android device is unavailable in this environment, so final verification is on the user's phone.
 
 ## License
 
