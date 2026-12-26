@@ -15,15 +15,15 @@ A simple app for Windows and Android that transfers files and folders between de
 - **Windows 10/11 x64** — Russian and English interface; language choice on first launch.
 - **Android 11+** (`arm64-v8a`, `x86_64`) — the interface is still Russian; the APK is installed manually.
 - **Local network transfer** — Windows↔Windows and Windows↔Android: device selection, receive confirmation, trusted computers, sounds, opening files from history.
-- **Receive from a phone via a link (Windows only)** — a local server in Settings; Android or iPhone opens the link in a browser and sends files.
+- **Receive from a phone via a link (Windows only)** — a local server in Settings and a start button with status in the header next to the IP; Android or iPhone opens the link in a browser and sends files. Hovering over a running server lets you copy the link.
 - **Autonomy and security** — files go directly between devices; SHA-256 is verified before saving; no shared folder access is required.
-- **GitHub updates** — manual or automatic mode with SHA-256 verification; after an update the Windows app shows a What's New window in the selected language.
+- **GitHub updates** — manual or automatic mode with SHA-256 verification and a configurable check interval in minutes; after an update the Windows app shows a What's New window in the selected language. It can also be opened with the What's new? button in the header.
 
 ## Quick start
 
 **Windows**
 
-1. Download `Ryadom-1.5.5-win-x64.zip` or `Ryadom.exe` from [Releases](https://github.com/yaxera/Ryadom-App/releases/latest).
+1. Download `Ryadom-1.5.6-win-x64.zip` or `Ryadom.exe` from [Releases](https://github.com/yaxera/Ryadom-App/releases/latest).
 2. Run the app on two or more devices on the same network — .NET does not need to be installed.
 3. On first launch allow access for **private networks**, choose a language, and drag files into the window.
 4. If devices cannot see each other, run `Allow-Firewall.cmd` (administrator rights required) or allow `Ryadom.exe` through Windows Firewall for private networks.
@@ -41,7 +41,7 @@ In the Windows app: **Settings → Receive from phone → Start server**. Open t
 ## Language, updates, and data
 
 - **Language:** the Windows app's first launch is in English with an **English / Русский** choice; the choice is saved and can be changed in Settings with an automatic restart. The Android interface is still Russian. More: [DETAILS.en.md](DETAILS.en.md#interface-language).
-- **Updates:** the app checks GitHub releases; after installing a new version it shows a What's New window once in the selected language. Full mode descriptions: [DETAILS.en.md](DETAILS.en.md#updates-and-tray).
+- **Updates:** the app checks GitHub releases at a configurable interval in minutes (360 by default); after installing a new version it shows a What's New window once in the selected language. Full mode descriptions: [DETAILS.en.md](DETAILS.en.md#updates-and-tray).
 - **Data:** received files go to `Downloads\Ryadom` (or the chosen folder), settings to `%LOCALAPPDATA%\Ryadom\config.json`; every folder created by the app has a Latin name. The legacy `Downloads\Рядом` folder is migrated automatically.
 - **Security:** transfer happens only over the local network; traffic is not encrypted, so use trusted networks. More: [DETAILS.en.md](DETAILS.en.md#limitations-and-security).
 

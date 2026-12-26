@@ -128,6 +128,10 @@ internal static class Program
         Assert(first.PlayNotificationSounds, "звуковые уведомления включены по умолчанию");
         Equal(AppLanguage.English, first.Language, "язык по умолчанию для первого запуска — английский");
         Assert(!first.LanguageChosen, "первый запуск требует выбора языка");
+        Equal(47820, first.UdpPort, "UDP-порт по умолчанию");
+        Equal(47821, first.TcpPort, "TCP-порт по умолчанию");
+        Equal(47830, first.PhoneServerPort, "порт сервера телефона по умолчанию");
+        Equal(360, first.UpdateCheckIntervalMinutes, "интервал проверки обновлений по умолчанию — 360 минут");
         Equal("", first.LastSeenVersion, "версия показа окна «Что нового» изначально не задана");
         first.LastSeenVersion = "1.5.4";
         store.Save(first);
@@ -146,12 +150,16 @@ internal static class Program
             coordinator.SetAlwaysMinimizeToTray(true);
             coordinator.SetPlayNotificationSounds(false);
             coordinator.SetLanguage(AppLanguage.Russian);
+            coordinator.SetUpdateCheckIntervalMinutes(45);
+            coordinator.SetPorts(47920, 47921, 47930);
             var json = File.ReadAllText(store.ConfigPath, Encoding.UTF8);
             Assert(json.Contains("\"updateMode\": \"automatic\"", StringComparison.Ordinal), "режим обновлений сохраняется строкой в JSON");
             Assert(json.Contains("\"alwaysMinimizeToTray\": true", StringComparison.Ordinal), "настройка трея сохраняется в JSON");
             Assert(json.Contains("\"playNotificationSounds\": false", StringComparison.Ordinal), "настройка звуков сохраняется в JSON");
             Assert(json.Contains("\"language\": \"russian\"", StringComparison.Ordinal), "выбранный язык сохраняется в JSON");
             Assert(json.Contains("\"languageChosen\": true", StringComparison.Ordinal), "отметка о выборе языка сохраняется в JSON");
+            Assert(json.Contains("\"updateCheckIntervalMinutes\": 45", StringComparison.Ordinal), "интервал проверки обновлений сохраняется в JSON");
+            Assert(json.Contains("\"phoneServerPort\": 47930", StringComparison.Ordinal), "порт сервера телефона сохраняется в JSON");
         }
         finally
         {
@@ -166,6 +174,10 @@ internal static class Program
             Assert(!reloaded.PlayNotificationSounds, "настройка звуков восстанавливается после перезапуска");
             Equal(AppLanguage.Russian, reloaded.Language, "язык восстанавливается после перезапуска");
             Assert(reloaded.LanguageChosen, "выбор языка сохраняется после перезапуска");
+            Equal(45, reloaded.UpdateCheckIntervalMinutes, "интервал проверки обновлений восстанавливается после перезапуска");
+            Equal(47920, reloaded.ConfiguredUdpPort, "UDP-порт восстанавливается после перезапуска");
+            Equal(47921, reloaded.ConfiguredTcpPort, "TCP-порт восстанавливается после перезапуска");
+            Equal(47930, reloaded.PhoneServerPort, "порт сервера телефона восстанавливается после перезапуска");
             reloaded.SetAlwaysMinimizeToTray(false);
             Assert(!new ConfigStore(dir).LoadOrCreate().AlwaysMinimizeToTray, "настройка трея выключается и сохраняется");
             reloaded.SetPlayNotificationSounds(true);

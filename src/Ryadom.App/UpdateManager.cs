@@ -23,7 +23,6 @@ public enum UpdateState
 public sealed class UpdateManager : IDisposable
 {
     private static readonly TimeSpan InitialDelay = TimeSpan.FromSeconds(1.5);
-    private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(15);
 
@@ -35,6 +34,7 @@ public sealed class UpdateManager : IDisposable
     private readonly object _gate = new();
     private readonly SemaphoreSlim _checkGate = new(1, 1);
     private readonly SemaphoreSlim _downloadGate = new(1, 1);
+    private readonly SemaphoreSlim _rescheduleSignal = new(0, 1);
     private UpdateState _state = UpdateState.Idle;
     private UpdateRelease? _release;
     private string? _errorMessage;
@@ -46,12 +46,14 @@ public sealed class UpdateManager : IDisposable
     private CancellationTokenSource? _downloadCts;
     private bool _started;
     private bool _disposed;
+    private int _lastIntervalMinutes;
 
     public event Action? StateChanged;
 
     public UpdateManager(TransferCoordinator coordinator, string profileDirectory)
     {
         _coordinator = coordinator;
+        _lastIntervalMinutes = coordinator.UpdateCheckIntervalMinutes;
         _updatesDirectory = Path.Combine(profileDirectory, "updates");
         _http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         var version = typeof(UpdateManager).Assembly.GetName().Version ?? new Version(1, 0, 0);
@@ -109,12 +111,48 @@ public sealed class UpdateManager : IDisposable
             await CheckAsync(false).ConfigureAwait(false);
             try
             {
-                await Task.Delay(CheckInterval, token).ConfigureAwait(false);
+                var minutes = Math.Clamp(_coordinator.UpdateCheckIntervalMinutes, 1, 10080);
+                await WaitForNextCheckAsync(TimeSpan.FromMinutes(minutes), token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
                 break;
             }
+        }
+    }
+
+    private async Task WaitForNextCheckAsync(TimeSpan interval, CancellationToken token)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var signalTask = _rescheduleSignal.WaitAsync(linked.Token);
+        var delayTask = Task.Delay(interval, linked.Token);
+        await Task.WhenAny(signalTask, delayTask).ConfigureAwait(false);
+        linked.Cancel();
+        try
+        {
+            await Task.WhenAll(signalTask, delayTask).ConfigureAwait(false);
+        }
+        catch
+        {
+        }
+
+        token.ThrowIfCancellationRequested();
+    }
+
+    private void SignalReschedule()
+    {
+        try
+        {
+            if (_rescheduleSignal.CurrentCount == 0)
+            {
+                _rescheduleSignal.Release();
+            }
+        }
+        catch (SemaphoreFullException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 
@@ -352,6 +390,7 @@ public sealed class UpdateManager : IDisposable
     private void Coordinator_ConfigChanged()
     {
         var startDownload = false;
+        var reschedule = false;
         CancellationTokenSource? cancelDownload = null;
         lock (_gate)
         {
@@ -361,6 +400,13 @@ public sealed class UpdateManager : IDisposable
             }
 
             var automatic = _coordinator.UpdateMode == UpdateInstallMode.Automatic;
+            var intervalMinutes = _coordinator.UpdateCheckIntervalMinutes;
+            if (_lastIntervalMinutes != intervalMinutes)
+            {
+                _lastIntervalMinutes = intervalMinutes;
+                reschedule = _started;
+            }
+
             if (automatic && _state == UpdateState.Available && _release is not null)
             {
                 startDownload = true;
@@ -386,6 +432,11 @@ public sealed class UpdateManager : IDisposable
         if (startDownload)
         {
             _ = DownloadAsync();
+        }
+
+        if (reschedule)
+        {
+            SignalReschedule();
         }
     }
 

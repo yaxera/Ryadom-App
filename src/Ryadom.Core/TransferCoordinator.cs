@@ -97,6 +97,10 @@ public sealed class TransferCoordinator : IDisposable
     public bool LanguageChosen { get { lock (_sync) { return _config.LanguageChosen; } } }
     public int TcpPort { get { lock (_sync) { return _tcpPort; } } }
     public int UdpPort { get { lock (_sync) { return _udpPort; } } }
+    public int ConfiguredTcpPort { get { lock (_sync) { return _config.TcpPort; } } }
+    public int ConfiguredUdpPort { get { lock (_sync) { return _config.UdpPort; } } }
+    public int PhoneServerPort { get { lock (_sync) { return _config.PhoneServerPort; } } }
+    public int UpdateCheckIntervalMinutes { get { lock (_sync) { return _config.UpdateCheckIntervalMinutes; } } }
     public string LocalIpAddress => _localIpAddress;
 
     public void Start()
@@ -295,6 +299,89 @@ public sealed class TransferCoordinator : IDisposable
             catch
             {
                 _config.PlayNotificationSounds = !playSounds;
+                throw;
+            }
+        }
+
+        RaiseConfigChanged();
+    }
+
+    public void SetUpdateCheckIntervalMinutes(int minutes)
+    {
+        if (minutes is < 1 or > 10080)
+        {
+            throw new ArgumentOutOfRangeException(nameof(minutes));
+        }
+
+        lock (_sync)
+        {
+            if (_config.UpdateCheckIntervalMinutes == minutes)
+            {
+                return;
+            }
+
+            var previous = _config.UpdateCheckIntervalMinutes;
+            _config.UpdateCheckIntervalMinutes = minutes;
+            try
+            {
+                _store.Save(_config);
+            }
+            catch
+            {
+                _config.UpdateCheckIntervalMinutes = previous;
+                throw;
+            }
+        }
+
+        RaiseConfigChanged();
+    }
+
+    public void SetPorts(int udpPort, int tcpPort, int phoneServerPort)
+    {
+        if (udpPort is < 1024 or > 65535)
+        {
+            throw new ArgumentOutOfRangeException(nameof(udpPort));
+        }
+
+        if (tcpPort is < 1024 or > 65535)
+        {
+            throw new ArgumentOutOfRangeException(nameof(tcpPort));
+        }
+
+        if (phoneServerPort is < 1024 or > 65535)
+        {
+            throw new ArgumentOutOfRangeException(nameof(phoneServerPort));
+        }
+
+        if (phoneServerPort == tcpPort)
+        {
+            throw new ArgumentException("Порт сервера телефона не должен совпадать с портом передачи.");
+        }
+
+        lock (_sync)
+        {
+            if (_config.UdpPort == udpPort &&
+                _config.TcpPort == tcpPort &&
+                _config.PhoneServerPort == phoneServerPort)
+            {
+                return;
+            }
+
+            var previousUdp = _config.UdpPort;
+            var previousTcp = _config.TcpPort;
+            var previousPhone = _config.PhoneServerPort;
+            _config.UdpPort = udpPort;
+            _config.TcpPort = tcpPort;
+            _config.PhoneServerPort = phoneServerPort;
+            try
+            {
+                _store.Save(_config);
+            }
+            catch
+            {
+                _config.UdpPort = previousUdp;
+                _config.TcpPort = previousTcp;
+                _config.PhoneServerPort = previousPhone;
                 throw;
             }
         }

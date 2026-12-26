@@ -16,7 +16,6 @@ namespace Ryadom.App;
 /// </summary>
 public sealed class PhoneUploadServer : IDisposable
 {
-    private const int PreferredPort = 47830;
     private const long MaxUploadBytes = 64L * 1024 * 1024 * 1024;
     private readonly TransferCoordinator _coordinator;
     private readonly object _sync = new();
@@ -75,7 +74,7 @@ public sealed class PhoneUploadServer : IDisposable
         TcpListener? listener = null;
         try
         {
-            listener = new TcpListener(IPAddress.Any, PreferredPort);
+            listener = new TcpListener(IPAddress.Any, _coordinator.PhoneServerPort);
             try
             {
                 listener.Start(32);

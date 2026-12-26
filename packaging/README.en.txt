@@ -1,5 +1,5 @@
 RYADOM — files over local network
-Version 1.5.5 · Windows 10/11 x64
+Version 1.5.6 · Windows 10/11 x64
 ============================================================
 
 WHAT IT IS
@@ -57,6 +57,9 @@ SETTINGS (gear icon)
   the button in Settings.
   After installing an update, the app shows the “What's new” window once with
   the changes in that version in the selected interface language.
+  The “What's new?” button after the app name in the header opens this window
+  at any time. The update check interval in minutes is set in Settings
+  (360 minutes by default).
 • Closing behavior — “Minimize to tray when clicking X”.
 • Sound notifications — short cues for an incoming request, successful send,
   and saving files on the recipient. The “Sound notifications” switch turns
@@ -66,6 +69,11 @@ SETTINGS (gear icon)
   the phone and they will be saved to the receive folder. Stop the server
   after the transfer; a full exit from the app stops it. The link contains
   a random token; the connection is not encrypted (HTTP).
+  The server can also be started with the header button next to the IP
+  address; hovering over a running server lets you copy its link.
+  • Ports — defaults are UDP 47820 (discovery), TCP 47821 (transfer), and
+  47830 (phone server). The Ports section accepts custom values; after
+  saving, click “Restart”.
 
 OPENING FILES
 • In a completed transfer, click the file name under the status — the file

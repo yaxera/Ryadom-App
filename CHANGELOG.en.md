@@ -4,6 +4,19 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.6] — 2026-12-26
+
+### Added
+
+- **Update check interval setting.** The Updates section of Settings now accepts a whole number of minutes from 1 to 10080. By default updates are checked every 360 minutes (6 hours); the new value is saved to `config.json` and applied to the scheduler immediately.
+- **Configurable ports.** Windows Settings now has a Ports section: UDP discovery port (47820), TCP transfer port (47821), and phone server port (47830) by default. You can enter custom values from 1024 to 65535; after saving, a **Restart** button appears.
+- **Local server control in the header.** Next to the IP address the app shows the status **Server off** / **Server on** and a start/stop button. Hovering over a running server button opens a tooltip with the link and a **Copy link** button.
+- **“What's new?” button.** A button after the app name in the header opens the current-version changes window in the selected language.
+
+### Changed
+
+- All 1.5.6 changes are Windows-only; the Android version remains 1.5.5.
+
 ## [1.5.5] — 2026-12-26
 
 ### Added

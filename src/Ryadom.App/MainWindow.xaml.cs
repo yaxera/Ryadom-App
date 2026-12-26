@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -117,6 +118,7 @@ public partial class MainWindow : Window
         if (_phoneServer is not null)
         {
             _phoneServer.UploadCompleted += PhoneServer_UploadCompleted;
+            _phoneServer.StateChanged += PhoneServer_StateChanged;
         }
         Application.Current.SessionEnding += App_SessionEnding;
 
@@ -131,6 +133,7 @@ public partial class MainWindow : Window
         ApplyPeers(_coordinator.GetPeers());
         UpdateTransfersChrome();
         RefreshUpdateUi();
+        RefreshPhoneServerHeader();
     }
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -308,6 +311,7 @@ public partial class MainWindow : Window
         if (_phoneServer is not null)
         {
             _phoneServer.UploadCompleted -= PhoneServer_UploadCompleted;
+            _phoneServer.StateChanged -= PhoneServer_StateChanged;
             _phoneServer.Dispose();
         }
         Application.Current.SessionEnding -= App_SessionEnding;
@@ -1304,6 +1308,128 @@ public partial class MainWindow : Window
     }
 
     // ----- Settings and folders ------------------------------------------
+
+    private void PhoneServer_StateChanged() => Dispatch(RefreshPhoneServerHeader);
+
+    private void RefreshPhoneServerHeader()
+    {
+        if (PhoneServerButton is null)
+        {
+            return;
+        }
+
+        var running = _phoneServer?.IsRunning == true;
+        PhoneServerButton.Content = Loc.T(running ? "Сервер вкл" : "Сервер выкл");
+        PhoneServerButton.Foreground = (Brush)FindResource(running ? "SuccessBrush" : "MutedBrush");
+        PhoneServerDot.Fill = (Brush)FindResource(running ? "SuccessBrush" : "SubtleBrush");
+        PhoneServerButton.ToolTip = running
+            ? BuildPhoneServerToolTip()
+            : Loc.T("Локальный сервер остановлен. Нажмите, чтобы запустить.");
+        ToolTipService.SetShowDuration(PhoneServerButton, running ? 600000 : 15000);
+    }
+
+    private ToolTip BuildPhoneServerToolTip()
+    {
+        var panel = new StackPanel { Margin = new Thickness(10, 8, 10, 10), MaxWidth = 360 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = Loc.T("Локальный сервер запущен"),
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = Loc.T("Нажмите кнопку, чтобы остановить сервер."),
+            FontSize = 11.5,
+            Foreground = (Brush)FindResource("MutedBrush"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 3, 0, 0)
+        });
+        panel.Children.Add(new Border
+        {
+            Background = (Brush)FindResource("QuietSurfaceBrush"),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(8, 5, 8, 5),
+            Margin = new Thickness(0, 7, 0, 0),
+            Child = new TextBlock
+            {
+                Text = _phoneServer?.Url ?? "",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12
+            }
+        });
+        var copyButton = new Button
+        {
+            Content = Loc.T("Копировать ссылку"),
+            Style = (Style)FindResource("GhostButton"),
+            Padding = new Thickness(10, 5, 10, 5),
+            FontSize = 12,
+            Margin = new Thickness(0, 8, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        copyButton.Click += (_, _) => CopyPhoneServerUrl();
+        panel.Children.Add(copyButton);
+        return new ToolTip
+        {
+            Content = panel,
+            Placement = PlacementMode.Bottom,
+            PlacementTarget = PhoneServerButton,
+            StaysOpen = true
+        };
+    }
+
+    private void CopyPhoneServerUrl()
+    {
+        var url = _phoneServer?.Url;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
+        try
+        {
+            Clipboard.SetText(url);
+            ShowNotice("Ссылка скопирована.", NoticeKind.Success, 3);
+        }
+        catch (Exception ex)
+        {
+            ShowNotice(Loc.T("Не удалось скопировать ссылку: ") + Loc.T(ex.Message), NoticeKind.Error, 6);
+        }
+    }
+
+    private void PhoneServerButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_phoneServer is null)
+        {
+            return;
+        }
+
+        var wasRunning = _phoneServer.IsRunning;
+        try
+        {
+            if (wasRunning)
+            {
+                _phoneServer.Stop();
+            }
+            else
+            {
+                _phoneServer.Start();
+            }
+        }
+        catch (Exception ex)
+        {
+            var prefix = Loc.T(wasRunning ? "Не удалось остановить сервер: " : "Не удалось запустить сервер: ");
+            ShowNotice(prefix + Loc.T(ex.Message), NoticeKind.Error, 7);
+        }
+
+        RefreshPhoneServerHeader();
+    }
+
+    private void WhatsNewButton_Click(object sender, RoutedEventArgs e)
+    {
+        var window = new WhatsNewWindow(_updateManager.CurrentVersionText) { Owner = this };
+        window.ShowDialog();
+    }
 
     private void PhoneServer_UploadCompleted(string savedFileName)
     {

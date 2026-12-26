@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -37,6 +38,8 @@ public partial class SettingsWindow : Window
         RefreshLanguageSetting();
         RefreshUpdateSettings();
         RefreshPhoneServerUi();
+        RefreshUpdateIntervalSetting();
+        RefreshPortsSettings();
         _loading = false;
 
         coordinator.PeersChanged += Coordinator_PeersChanged;
@@ -157,6 +160,8 @@ public partial class SettingsWindow : Window
             RefreshSoundSetting();
             RefreshLanguageSetting();
             RefreshUpdateSettings();
+            RefreshUpdateIntervalSetting();
+            RefreshPortsSettings();
         });
 
     private void UpdateManager_StateChanged() => Dispatch(RefreshUpdateSettings);
@@ -252,6 +257,119 @@ public partial class SettingsWindow : Window
         }
 
         RefreshUpdateSettings();
+    }
+
+    private void RefreshUpdateIntervalSetting()
+    {
+        if (UpdateIntervalBox.IsKeyboardFocused)
+        {
+            return;
+        }
+
+        UpdateIntervalBox.Text = _coordinator.UpdateCheckIntervalMinutes.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private void UpdateInterval_Save(object sender, RoutedEventArgs e)
+    {
+        if (!int.TryParse(UpdateIntervalBox.Text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var minutes) ||
+            minutes is < 1 or > 10080)
+        {
+            UpdateIntervalStatusText.Text = Loc.T("Введите целое число минут от 1 до 10080.");
+            UpdateIntervalStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            UpdateIntervalStatusText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        try
+        {
+            _coordinator.SetUpdateCheckIntervalMinutes(minutes);
+            UpdateIntervalBox.Text = minutes.ToString(CultureInfo.InvariantCulture);
+            UpdateIntervalStatusText.Text = Loc.T($"Интервал проверки обновлений сохранён: каждые {minutes} мин.");
+            UpdateIntervalStatusText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessBrush");
+        }
+        catch (Exception ex)
+        {
+            UpdateIntervalStatusText.Text = Loc.T("Не удалось сохранить интервал: ") + Loc.T(ex.Message);
+            UpdateIntervalStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+        }
+
+        UpdateIntervalStatusText.Visibility = Visibility.Visible;
+    }
+
+    private void RefreshPortsSettings()
+    {
+        if (UdpPortBox.IsKeyboardFocused || TcpPortBox.IsKeyboardFocused || PhonePortBox.IsKeyboardFocused)
+        {
+            return;
+        }
+
+        UdpPortBox.Text = _coordinator.ConfiguredUdpPort.ToString(CultureInfo.InvariantCulture);
+        TcpPortBox.Text = _coordinator.ConfiguredTcpPort.ToString(CultureInfo.InvariantCulture);
+        PhonePortBox.Text = _coordinator.PhoneServerPort.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static bool TryReadPort(string text, out int port) =>
+        int.TryParse(text.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out port) &&
+        port is >= 1024 and <= 65535;
+
+    private void PortsSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TryReadPort(UdpPortBox.Text, out var udpPort) ||
+            !TryReadPort(TcpPortBox.Text, out var tcpPort) ||
+            !TryReadPort(PhonePortBox.Text, out var phonePort))
+        {
+            PortsStatusText.Text = Loc.T("Введите порт от 1024 до 65535.");
+            PortsStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            PortsStatusText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        if (phonePort == tcpPort)
+        {
+            PortsStatusText.Text = Loc.T("Порт сервера телефона не должен совпадать с портом передачи.");
+            PortsStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            PortsStatusText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        var changed = udpPort != _coordinator.ConfiguredUdpPort ||
+                      tcpPort != _coordinator.ConfiguredTcpPort ||
+                      phonePort != _coordinator.PhoneServerPort;
+        try
+        {
+            _coordinator.SetPorts(udpPort, tcpPort, phonePort);
+        }
+        catch (Exception ex)
+        {
+            PortsStatusText.Text = Loc.T("Не удалось сохранить порты: ") + Loc.T(ex.Message);
+            PortsStatusText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+            PortsStatusText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        RefreshPortsSettings();
+        if (changed)
+        {
+            PortsStatusText.Text = Loc.T("Порты сохранены. Перезапустите приложение, чтобы применить изменения.");
+            PortsStatusText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessBrush");
+            PortsRestartButton.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            PortsStatusText.Text = Loc.T("Порты не изменены.");
+            PortsStatusText.Foreground = (System.Windows.Media.Brush)FindResource("MutedBrush");
+            PortsRestartButton.Visibility = Visibility.Collapsed;
+        }
+
+        PortsStatusText.Visibility = Visibility.Visible;
+    }
+
+    private void PortsRestart_Click(object sender, RoutedEventArgs e)
+    {
+        if (Application.Current is App app)
+        {
+            app.RestartForLanguage();
+        }
     }
 
     private void TrayAlways_Changed(object sender, RoutedEventArgs e)

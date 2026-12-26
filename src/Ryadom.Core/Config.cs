@@ -16,6 +16,8 @@ public sealed class AppConfig
     public string ReceiveFolder { get; set; } = "";
     public int TcpPort { get; set; } = 47821;
     public int UdpPort { get; set; } = 47820;
+    public int PhoneServerPort { get; set; } = 47830;
+    public int UpdateCheckIntervalMinutes { get; set; } = 360;
     public List<TrustedDevice> TrustedDevices { get; set; } = new();
     public UpdateInstallMode UpdateMode { get; set; } = UpdateInstallMode.Manual;
     public bool AlwaysMinimizeToTray { get; set; }
@@ -117,6 +119,18 @@ public sealed class ConfigStore
         if (config.UdpPort is < 1024 or > 65535)
         {
             config.UdpPort = 47820;
+            changed = true;
+        }
+
+        if (config.PhoneServerPort is < 1024 or > 65535 || config.PhoneServerPort == config.TcpPort)
+        {
+            config.PhoneServerPort = config.TcpPort == 47830 ? 47831 : 47830;
+            changed = true;
+        }
+
+        if (config.UpdateCheckIntervalMinutes is < 1 or > 10080)
+        {
+            config.UpdateCheckIntervalMinutes = 360;
             changed = true;
         }
 
