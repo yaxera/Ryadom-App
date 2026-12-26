@@ -1038,7 +1038,7 @@ public partial class MainWindow : Window
             case UpdateState.Available:
                 UpdateBarSubtitle.Text = automatic
                     ? "Начинаем загрузку обновления…"
-                    : "Нажмите «Обновить», чтобы открыть релиз на GitHub.";
+                    : "Нажмите «Обновить», чтобы выбрать способ установки.";
                 UpdateActionButton.Content = "Обновить";
                 UpdateActionButton.IsEnabled = true;
                 break;
@@ -1062,7 +1062,7 @@ public partial class MainWindow : Window
                 UpdateBarSubtitle.Text = _updateManager.ErrorMessage ??
                                          "Не удалось загрузить обновление. Попробуйте ещё раз.";
                 UpdateActionButton.Content = "Повторить";
-                UpdateActionButton.IsEnabled = automatic;
+                UpdateActionButton.IsEnabled = true;
                 break;
             case UpdateState.Applying:
                 UpdateBarSubtitle.Text = "Перезапускаем приложение…";
@@ -1079,15 +1079,7 @@ public partial class MainWindow : Window
         switch (_updateManager.State)
         {
             case UpdateState.Available:
-                if (_updateManager.IsAutomatic)
-                {
-                    _ = _updateManager.DownloadAsync();
-                }
-                else
-                {
-                    OpenLatestRelease();
-                }
-
+                ShowUpdateChoice();
                 break;
             case UpdateState.DownloadFailed:
                 if (_updateManager.IsAutomatic)
@@ -1096,13 +1088,49 @@ public partial class MainWindow : Window
                 }
                 else
                 {
-                    OpenLatestRelease();
+                    ShowUpdateChoice();
                 }
 
                 break;
             case UpdateState.Ready:
                 ApplyUpdateAndRestart();
                 break;
+        }
+    }
+
+    private void ShowUpdateChoice()
+    {
+        var release = _updateManager.Release;
+        if (release is null)
+        {
+            return;
+        }
+
+        var dialog = new UpdateChoiceWindow(_coordinator.UpdateMode, release) { Owner = this };
+        dialog.ShowDialog();
+        if (dialog.Cancelled || dialog.SelectedMode is null)
+        {
+            return;
+        }
+
+        var chosen = dialog.SelectedMode.Value;
+        try
+        {
+            _coordinator.SetUpdateMode(chosen);
+        }
+        catch (Exception ex)
+        {
+            ShowNotice("Не удалось сохранить выбор режима обновления: " + ex.Message, NoticeKind.Error, 8);
+            return;
+        }
+
+        if (chosen == UpdateInstallMode.Automatic)
+        {
+            _ = _updateManager.DownloadAsync();
+        }
+        else
+        {
+            OpenLatestRelease();
         }
     }
 

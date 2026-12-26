@@ -180,13 +180,13 @@
                             <RadioButton x:Name="ManualUpdateRadio" Style="{StaticResource RadioOptionStyle}"
                                          GroupName="UpdateMode" Content="Вручную — открывать релиз на GitHub"
                                          Checked="UpdateMode_Changed" />
-                            <TextBlock Text="Кнопка «Обновить» откроет страницу последнего релиза в браузере. Скачайте новую версию и замените файл вручную."
+                            <TextBlock Text="При появлении новой версии кнопка «Обновить» покажет выбор способа установки. Если выбрать «Вручную», откроется страница последнего релиза на GitHub."
                                        FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                        Margin="33,4,0,0" />
                             <RadioButton x:Name="AutomaticUpdateRadio" Style="{StaticResource RadioOptionStyle}"
-                                         GroupName="UpdateMode" Content="Автоматически — скачивать и устанавливать"
+                                         GroupName="UpdateMode" Content="Автоматически всегда — скачивать и устанавливать"
                                          Checked="UpdateMode_Changed" Margin="0,12,0,0" />
-                            <TextBlock Text="Новая версия загрузится в фоне и проверится по SHA-256. Приложение перезапустится, когда не будет активных передач и выбранных файлов."
+                            <TextBlock Text="Новые версии скачиваются в фоне и проверяются по SHA-256 автоматически. Приложение перезапустится, когда не будет активных передач и выбранных файлов."
                                        FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                        Margin="33,4,0,0" />
                         </StackPanel>

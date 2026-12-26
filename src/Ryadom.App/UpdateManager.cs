@@ -458,6 +458,7 @@ public sealed class UpdateManager : IDisposable
     {
         UpdateCheckException => ex.Message,
         InvalidDataException => ex.Message,
+        InvalidOperationException => ex.Message,
         HttpRequestException => "Не удалось скачать обновление. Проверьте подключение к интернету.",
         UnauthorizedAccessException => "Нет доступа для сохранения обновления на диск.",
         IOException => "Не удалось сохранить обновление на диск.",
