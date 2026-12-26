@@ -36,7 +36,8 @@ public partial class App : Application
                 "Ryadom");
             var store = new ConfigStore(profile);
             var initialConfig = store.LoadOrCreate();
-            var currentVersion = (typeof(App).Assembly.GetName().Version ?? new Version(1, 5, 0)).ToString(3);
+            var assemblyVersion = typeof(App).Assembly.GetName().Version ?? new Version(1, 5, 0);
+            var currentVersion = assemblyVersion.Revision > 0 ? assemblyVersion.ToString(4) : assemblyVersion.ToString(3);
             var previousVersion = initialConfig.LastSeenVersion ?? "";
             var shouldShowWhatsNew = false;
             if (!string.Equals(previousVersion, currentVersion, StringComparison.Ordinal))

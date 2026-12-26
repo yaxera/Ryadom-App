@@ -47,6 +47,7 @@ public sealed class UpdateManager : IDisposable
     private bool _started;
     private bool _disposed;
     private int _lastIntervalMinutes;
+    private UpdateInstallMode _lastMode;
 
     public event Action? StateChanged;
 
@@ -54,6 +55,7 @@ public sealed class UpdateManager : IDisposable
     {
         _coordinator = coordinator;
         _lastIntervalMinutes = coordinator.UpdateCheckIntervalMinutes;
+        _lastMode = coordinator.UpdateMode;
         _updatesDirectory = Path.Combine(profileDirectory, "updates");
         _http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         var version = typeof(UpdateManager).Assembly.GetName().Version ?? new Version(1, 0, 0);
@@ -76,8 +78,11 @@ public sealed class UpdateManager : IDisposable
     public long BytesReceived { get { lock (_gate) { return _bytesReceived; } } }
     public long? BytesTotal { get { lock (_gate) { return _bytesTotal; } } }
     public DateTimeOffset? LastCheckedUtc { get { lock (_gate) { return _lastCheckedUtc; } } }
-    public string CurrentVersionText => _service.CurrentVersion.ToString(3);
+    public string CurrentVersionText => _service.CurrentVersion.Revision > 0
+        ? _service.CurrentVersion.ToString(4)
+        : _service.CurrentVersion.ToString(3);
     public bool IsAutomatic => _coordinator.UpdateMode == UpdateInstallMode.Automatic;
+    public bool AutoDownload => _coordinator.UpdateMode != UpdateInstallMode.Manual;
 
     public void Start()
     {
@@ -218,7 +223,7 @@ public sealed class UpdateManager : IDisposable
                         _bytesReceived = 0;
                         _bytesTotal = null;
                         _state = UpdateState.Available;
-                        startDownload = _coordinator.UpdateMode == UpdateInstallMode.Automatic;
+                        startDownload = _coordinator.UpdateMode != UpdateInstallMode.Manual;
                     }
                 }
 
@@ -323,7 +328,7 @@ public sealed class UpdateManager : IDisposable
 
                     if (_state == UpdateState.Downloading)
                     {
-                        if (_coordinator.UpdateMode == UpdateInstallMode.Automatic)
+                        if (_coordinator.UpdateMode != UpdateInstallMode.Manual)
                         {
                             _state = UpdateState.DownloadFailed;
                             _errorMessage = "Загрузка обновления отменена.";
@@ -392,6 +397,8 @@ public sealed class UpdateManager : IDisposable
         var startDownload = false;
         var reschedule = false;
         CancellationTokenSource? cancelDownload = null;
+        var modeChanged = false;
+        var resetReadyToAvailable = false;
         lock (_gate)
         {
             if (_disposed)
@@ -399,7 +406,10 @@ public sealed class UpdateManager : IDisposable
                 return;
             }
 
-            var automatic = _coordinator.UpdateMode == UpdateInstallMode.Automatic;
+            var mode = _coordinator.UpdateMode;
+            var autoDownload = mode != UpdateInstallMode.Manual;
+            modeChanged = _lastMode != mode;
+            _lastMode = mode;
             var intervalMinutes = _coordinator.UpdateCheckIntervalMinutes;
             if (_lastIntervalMinutes != intervalMinutes)
             {
@@ -407,14 +417,25 @@ public sealed class UpdateManager : IDisposable
                 reschedule = _started;
             }
 
-            if (automatic && _state == UpdateState.Available && _release is not null)
+            if (autoDownload && _state == UpdateState.Available && _release is not null)
             {
                 startDownload = true;
             }
 
-            if (!automatic && _state == UpdateState.Downloading)
+            if (mode == UpdateInstallMode.Manual && _state == UpdateState.Downloading)
             {
                 cancelDownload = _downloadCts;
+            }
+            else if (mode == UpdateInstallMode.Manual &&
+                     _state is UpdateState.Ready or UpdateState.DownloadFailed)
+            {
+                _state = UpdateState.Available;
+                _downloadedExePath = null;
+                _progressPercent = 0;
+                _bytesReceived = 0;
+                _bytesTotal = null;
+                _errorMessage = null;
+                resetReadyToAvailable = true;
             }
         }
 
@@ -437,6 +458,11 @@ public sealed class UpdateManager : IDisposable
         if (reschedule)
         {
             SignalReschedule();
+        }
+
+        if (modeChanged || resetReadyToAvailable)
+        {
+            RaiseStateChanged();
         }
     }
 

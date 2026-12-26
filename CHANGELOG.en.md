@@ -4,6 +4,22 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.8.1] — 2026-12-26
+
+### Added
+
+- **Third update mode — “On button”.** The app downloads the update and verifies SHA-256 automatically but does not install it immediately. A separate **Update now** button appears in the main window; clicking it installs the update and restarts the app when there are no active transfers or selected files.
+- Settings and the “Update available” window now offer three options:
+  1. **“Manual — GitHub only”** — open the GitHub release and install the new version manually.
+  2. **“On button — download in advance, install by clicking Update now”** — automatic download and verification, installation by the button.
+  3. **“Always automatic — download and install without a button”** — fully automatic download, verification, and installation without clicking a button.
+- Support for four-part versions (`1.5.8.1`): tags, version comparison, display in the update window, and the current-version string.
+
+### Changed
+
+- In Manual mode the Update button opens the mode chooser, and the Manual option leads to the GitHub release page.
+- The Android version was not changed and remains 1.5.5; all 1.5.8.1 changes are Windows-only and documentation-related.
+
 ## [1.5.8] — 2026-12-26
 
 ### Added

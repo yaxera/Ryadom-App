@@ -178,6 +178,10 @@ internal static class Program
             Equal(47920, reloaded.ConfiguredUdpPort, "UDP-порт восстанавливается после перезапуска");
             Equal(47921, reloaded.ConfiguredTcpPort, "TCP-порт восстанавливается после перезапуска");
             Equal(47930, reloaded.PhoneServerPort, "порт сервера телефона восстанавливается после перезапуска");
+            reloaded.SetUpdateMode(UpdateInstallMode.PromptToInstall);
+            var promptJson = File.ReadAllText(store.ConfigPath, Encoding.UTF8);
+            Assert(promptJson.Contains("\"updateMode\": \"promptToInstall\"", StringComparison.Ordinal), "режим установки по кнопке сохраняется в JSON");
+            Equal(UpdateInstallMode.PromptToInstall, new ConfigStore(dir).LoadOrCreate().UpdateMode, "режим установки по кнопке восстанавливается после перезапуска");
             reloaded.SetAlwaysMinimizeToTray(false);
             Assert(!new ConfigStore(dir).LoadOrCreate().AlwaysMinimizeToTray, "настройка трея выключается и сохраняется");
             reloaded.SetPlayNotificationSounds(true);
@@ -245,6 +249,11 @@ internal static class Program
         Equal("1.2.3", UpdateService.ParseVersion("1.2.3-beta.1")?.ToString(3), "разбор тега с суффиксом");
         Assert(UpdateService.ParseVersion("not-a-version") is null, "некорректный тег не разбирается");
         Assert(UpdateService.CompareVersions(new Version(2, 0, 0), new Version(1, 9, 9)) > 0, "сравнение версий");
+        Equal("1.5.8.1", UpdateService.ParseVersion("v1.5.8.1")?.ToString(4), "разбор четырёхчастного тега v1.5.8.1");
+        Assert(UpdateService.CompareVersions(new Version(1, 5, 8, 1), new Version(1, 5, 8)) > 0,
+            "четырёхчастная версия новее трёхчастной");
+        Equal("1.5.8.1", new UpdateRelease(new Version(1, 5, 8, 1), "v1.5.8.1", "", "", "", Array.Empty<UpdateAssetInfo>()).DisplayVersion,
+            "четырёхчастная версия отображается полностью");
 
         var release = ReleaseJson("v2.1.0");
         var handler = new StubHttpMessageHandler(_ => JsonResponse(release));

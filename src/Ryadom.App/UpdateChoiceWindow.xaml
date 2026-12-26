@@ -58,10 +58,10 @@
                     <StackPanel>
                         <Border Background="{StaticResource SurfaceBrush}" CornerRadius="12" Padding="12,10">
                             <StackPanel>
-                                <RadioButton x:Name="AutomaticRadio" Style="{StaticResource RadioOptionStyle}"
-                                             GroupName="UpdateChoice" Content="Автоматически всегда"
+                                <RadioButton x:Name="ManualRadio" Style="{StaticResource RadioOptionStyle}"
+                                             GroupName="UpdateChoice" Content="Вручную — только с GitHub"
                                              Checked="Choice_Changed" />
-                                <TextBlock Text="Скачать и установить обновление сейчас. Следующие версии будут скачиваться и устанавливаться без вопросов, когда нет активных передач и выбранных файлов."
+                                <TextBlock Text="Открыть последний релиз на GitHub в браузере. Новую версию нужно будет скачать и заменить вручную."
                                            FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                            Margin="33,4,0,0" />
                             </StackPanel>
@@ -69,10 +69,23 @@
                         <Border Background="{StaticResource SurfaceBrush}" CornerRadius="12" Padding="12,10"
                                 Margin="0,8,0,0">
                             <StackPanel>
-                                <RadioButton x:Name="ManualRadio" Style="{StaticResource RadioOptionStyle}"
-                                             GroupName="UpdateChoice" Content="Вручную"
+                                <RadioButton x:Name="PromptUpdateRadio" Style="{StaticResource RadioOptionStyle}"
+                                             GroupName="UpdateChoice"
+                                             Content="По кнопке — скачать автоматически, установить по нажатию «Обновиться»"
                                              Checked="Choice_Changed" />
-                                <TextBlock Text="Открыть последний релиз на GitHub в браузере. Новую версию нужно будет скачать и заменить вручную."
+                                <TextBlock Text="Приложение само скачает и проверит обновление, но установит его только после нажатия кнопки «Обновиться»."
+                                           FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                           Margin="33,4,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{StaticResource SurfaceBrush}" CornerRadius="12" Padding="12,10"
+                                Margin="0,8,0,0">
+                            <StackPanel>
+                                <RadioButton x:Name="AutomaticRadio" Style="{StaticResource RadioOptionStyle}"
+                                             GroupName="UpdateChoice"
+                                             Content="Автоматически — скачать и установить без кнопки"
+                                             Checked="Choice_Changed" />
+                                <TextBlock Text="Скачать и установить обновление сейчас. Следующие версии будут скачиваться и устанавливаться без вопросов, когда нет активных передач и выбранных файлов."
                                            FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                            Margin="33,4,0,0" />
                             </StackPanel>

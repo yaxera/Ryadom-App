@@ -196,15 +196,22 @@
                             Margin="0,10,0,0">
                         <StackPanel>
                             <RadioButton x:Name="ManualUpdateRadio" Style="{StaticResource RadioOptionStyle}"
-                                         GroupName="UpdateMode" Content="Вручную — открывать релиз на GitHub"
+                                         GroupName="UpdateMode" Content="Вручную — только с GitHub"
                                          Checked="UpdateMode_Changed" />
-                            <TextBlock Text="При появлении новой версии кнопка «Обновить» покажет выбор способа установки. Если выбрать «Вручную», откроется страница последнего релиза на GitHub."
+                            <TextBlock Text="При появлении новой версии откроется страница релиза на GitHub. Новую версию нужно будет скачать и заменить вручную."
+                                       FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                       Margin="33,4,0,0" />
+                            <RadioButton x:Name="PromptUpdateRadio" Style="{StaticResource RadioOptionStyle}"
+                                         GroupName="UpdateMode"
+                                         Content="По кнопке — скачать заранее, установить по «Обновиться»"
+                                         Checked="UpdateMode_Changed" Margin="0,12,0,0" />
+                            <TextBlock Text="Обновление скачивается и проверяется автоматически, но не устанавливается само. В главном окне появится кнопка «Обновиться»."
                                        FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                        Margin="33,4,0,0" />
                             <RadioButton x:Name="AutomaticUpdateRadio" Style="{StaticResource RadioOptionStyle}"
-                                         GroupName="UpdateMode" Content="Автоматически всегда — скачивать и устанавливать"
+                                         GroupName="UpdateMode" Content="Автоматически всегда — скачивать и устанавливать без кнопки"
                                          Checked="UpdateMode_Changed" Margin="0,12,0,0" />
-                            <TextBlock Text="Новые версии скачиваются в фоне и проверяются по SHA-256 автоматически. Приложение перезапустится, когда не будет активных передач и выбранных файлов."
+                            <TextBlock Text="Новые версии скачиваются в фоне, проверяются по SHA-256 и устанавливаются автоматически. Приложение перезапустится, когда не будет активных передач и выбранных файлов."
                                        FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                        Margin="33,4,0,0" />
                         </StackPanel>

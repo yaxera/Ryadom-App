@@ -9,6 +9,7 @@ public enum TransferDirection
 public enum UpdateInstallMode
 {
     Manual,
+    PromptToInstall,
     Automatic
 }
 

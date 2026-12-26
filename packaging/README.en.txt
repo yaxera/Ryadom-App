@@ -1,5 +1,5 @@
 RYADOM — files over local network
-Version 1.5.8 · Windows 10/11 x64
+Version 1.5.8.1 · Windows 10/11 x64
 ============================================================
 
 WHAT IT IS
@@ -50,11 +50,13 @@ SETTINGS (gear icon)
 • Interface language — Русский or English. On first launch the app opens in
   English and asks you to choose a language. The choice is saved, and changing
   the language restarts the app automatically.
-• Updates — when a new version appears, click “Update”. You can choose
-  “Always automatic” (download, verify SHA-256, and install) or “Manual”
-  (open the latest GitHub release). The choice is saved in Settings and can
-  be changed there at any time. You can also check for updates manually with
-  the button in Settings.
+  • Updates — when a new version appears, click “Update”. Settings and the
+  choice window offer three modes: “Manual — GitHub only” (download and
+  install manually from GitHub), “On button” (download and verify SHA-256
+  automatically, install after clicking “Update now”), and “Always automatic —
+  without a button” (download and install automatically). The choice is saved
+  in Settings and can be changed there at any time. You can also check for
+  updates manually with the button in Settings.
   After installing an update, the app shows the “What's new” window once with
   the changes in that version in the selected interface language.
   The “What's new?” button after the app name in the header opens this window

@@ -16,6 +16,10 @@ public partial class UpdateChoiceWindow : Window
         {
             AutomaticRadio.IsChecked = true;
         }
+        else if (currentMode == UpdateInstallMode.PromptToInstall)
+        {
+            PromptUpdateRadio.IsChecked = true;
+        }
         else
         {
             ManualRadio.IsChecked = true;
@@ -39,14 +43,16 @@ public partial class UpdateChoiceWindow : Window
 
     private void ContinueButton_Click(object sender, RoutedEventArgs e)
     {
-        if (AutomaticRadio.IsChecked != true && ManualRadio.IsChecked != true)
+        if (AutomaticRadio.IsChecked != true && PromptUpdateRadio.IsChecked != true && ManualRadio.IsChecked != true)
         {
             return;
         }
 
         SelectedMode = AutomaticRadio.IsChecked == true
             ? UpdateInstallMode.Automatic
-            : UpdateInstallMode.Manual;
+            : PromptUpdateRadio.IsChecked == true
+                ? UpdateInstallMode.PromptToInstall
+                : UpdateInstallMode.Manual;
         Cancelled = false;
         DialogResult = true;
     }

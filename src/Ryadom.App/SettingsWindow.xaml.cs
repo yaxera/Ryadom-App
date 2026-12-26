@@ -201,9 +201,10 @@ public partial class SettingsWindow : Window
     private void RefreshUpdateSettings()
     {
         _updateUiLoading = true;
-        var automatic = _coordinator.UpdateMode == UpdateInstallMode.Automatic;
-        ManualUpdateRadio.IsChecked = !automatic;
-        AutomaticUpdateRadio.IsChecked = automatic;
+        var mode = _coordinator.UpdateMode;
+        ManualUpdateRadio.IsChecked = mode == UpdateInstallMode.Manual;
+        PromptUpdateRadio.IsChecked = mode == UpdateInstallMode.PromptToInstall;
+        AutomaticUpdateRadio.IsChecked = mode == UpdateInstallMode.Automatic;
         _updateUiLoading = false;
 
         InstalledVersionText.Text = $"Установлена версия {_updateManager.CurrentVersionText}";
@@ -245,7 +246,9 @@ public partial class SettingsWindow : Window
 
         var desired = AutomaticUpdateRadio.IsChecked == true
             ? UpdateInstallMode.Automatic
-            : UpdateInstallMode.Manual;
+            : PromptUpdateRadio.IsChecked == true
+                ? UpdateInstallMode.PromptToInstall
+                : UpdateInstallMode.Manual;
         if (_coordinator.UpdateMode == desired)
         {
             return;

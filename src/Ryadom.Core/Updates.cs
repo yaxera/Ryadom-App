@@ -16,7 +16,7 @@ public sealed record UpdateRelease(
     string Body,
     IReadOnlyList<UpdateAssetInfo> Assets)
 {
-    public string DisplayVersion => Version.ToString(3);
+    public string DisplayVersion => Version.Revision > 0 ? Version.ToString(4) : Version.ToString(3);
 
     public UpdateAssetInfo? FindAsset(string name) =>
         Assets.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -71,7 +71,7 @@ public sealed class UpdateService
         _apiBaseUri = EnsureTrailingSlash(apiBaseUri ?? new Uri("https://api.github.com/"));
         _owner = owner;
         _repository = repository;
-        _userAgent = $"Ryadom-App/{_currentVersion.ToString(3)}";
+        _userAgent = $"Ryadom-App/{(_currentVersion.Revision > 0 ? _currentVersion.ToString(4) : _currentVersion.ToString(3))}";
     }
 
     public Version CurrentVersion => _currentVersion;
@@ -437,11 +437,11 @@ public sealed class UpdateService
             return null;
         }
 
-        return new Version(parsed.Major, parsed.Minor, Math.Max(parsed.Build, 0));
+        return new Version(parsed.Major, parsed.Minor, Math.Max(parsed.Build, 0), Math.Max(parsed.Revision, 0));
     }
 
     public static Version NormalizeVersion(Version version) =>
-        new(Math.Max(version.Major, 0), Math.Max(version.Minor, 0), Math.Max(version.Build, 0));
+        new(Math.Max(version.Major, 0), Math.Max(version.Minor, 0), Math.Max(version.Build, 0), Math.Max(version.Revision, 0));
 
     public static int CompareVersions(Version left, Version right) =>
         NormalizeVersion(left).CompareTo(NormalizeVersion(right));

@@ -44,7 +44,7 @@ No app installation is needed on iPhone or iPad: on the Windows computer start t
 
 ## Quick start
 
-1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.8-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.5-android.apk`.
+1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.5.8.1-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.5-android.apk`.
 2. Run `Ryadom.exe` on two or more computers on the same local network. No installer extraction is needed: `Ryadom.exe` is self-contained and does not require .NET to be installed.
 3. On first launch Windows may ask for network access. Allow access for **private networks**.
 4. Drag files or folders into the send area, choose the computer that appears, and click **Send**.
@@ -128,21 +128,23 @@ The same server can be started and stopped with the button in the main-window he
 
 ## Updates and tray
 
-The app queries the public GitHub API (`repos/yaxera/Ryadom-App/releases/latest`) at startup (after 1.5 seconds) and then at the chosen interval; by default every 360 minutes (6 hours). Drafts and pre-releases are ignored. Numeric versions from tags (`vX.Y.Z`) are compared; an untagged build or an older version is not considered an update. If GitHub is unavailable, the app keeps working normally, and the check result is visible in Settings.
+The app queries the public GitHub API (`repos/yaxera/Ryadom-App/releases/latest`) at startup (after 1.5 seconds) and then at the chosen interval; by default every 360 minutes (6 hours). Drafts and pre-releases are ignored. Numeric versions from tags (`vX.Y.Z`; four-part tags like `v1.5.8.1` are supported too) are compared; an untagged build or an older version is not considered an update. If GitHub is unavailable, the app keeps working normally, and the check result is visible in Settings.
 
 ![Update and closing behavior settings](docs/screenshot-updates.png)
 
 - **Check interval.** In Windows Settings, the collapsible Advanced settings section lets you set how often to check for updates in minutes: a whole number from 1 to 10080. The default is 360 minutes; the value is saved in `config.json` and is applied to the scheduler immediately after saving.
 
-- **Manual mode (default).** When a new version is released, the main window shows a banner with an **Update** button. Clicking opens an “Update available” window with **Always automatic** or **Manual**. The first option saves automatic mode and starts the download immediately; the second saves manual mode and opens the latest GitHub release page, where you download and replace the file manually.
-- **Automatic mode “Always automatic”.** The app downloads `Ryadom.exe` from the release, verifies SHA-256 (from `SHA256SUMS.txt` or the GitHub asset digest), and starts installation. An automatic restart happens only when there are no active transfers, selected files, or open dialogs in the main window; otherwise the update waits and installs after these finish. While the app is hidden in tray it does not restart itself — you can return to the window and click **Restart**. If automatic mode is already selected in Settings, new versions are downloaded automatically without an extra question.
-- **Changing mode.** The choice window saves its decision in Settings (the **Updates** section). There you can switch between **Manual** and **Always automatic** at any time; switching to automatic immediately downloads a found update. Switching to manual cancels an active download, while the update remains available through **Update**.
+- **Three update modes.** Settings → Updates and the “Update available” window offer three options.
+- **Manual — GitHub only (default).** When a new version is released, the main window shows an **Update** button. The choice window saves the selected mode; the Manual option opens the latest GitHub release page, where you download and replace the file manually.
+- **On button — download in advance, install by clicking “Update now”.** The app downloads `Ryadom.exe` from the release and verifies SHA-256 (from `SHA256SUMS.txt` or the GitHub asset digest) automatically, but does not install the update by itself. An **Update now** button appears in the main window; clicking it restarts the app and installs the update when there are no active transfers or selected files.
+- **Always automatic — without a button.** The app downloads, verifies, and installs the update automatically. An automatic restart happens only when there are no active transfers, selected files, or open dialogs in the main window; otherwise the update waits and installs after these finish. While the app is hidden in tray it does not restart itself — you can return to the window and click **Restart**.
+- **Changing mode.** The choice window saves its decision in Settings (the **Updates** section). There you can switch between **Manual**, **On button**, and **Always automatic** at any time. Switching to On button or Always automatic immediately starts downloading a found update; switching to Manual cancels an active download, while the update remains available through **Update**.
 - **Installation.** A temporary copy of the app waits for the old process to exit, copies the verified EXE next to the target file, and atomically replaces `Ryadom.exe`. Automatic installation works only for a published single-file build and only if the app folder is writable; otherwise the **GitHub** button remains for manual updates.
 - **Tray.** Clicking the close (X) button without the checkbox shows “Close the Ryadom window?” with **Keep in tray** or **Exit the app**. The “Always minimize to tray when clicking X” setting is saved and also available in Settings. Clicking the tray icon or launching the app again opens the window. To exit completely, use the tray icon menu.
 
 ![Close window prompt](docs/screenshot-tray.png)
 
-A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.8 release is prepared this way; the Android APK remains version 1.5.5. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top. The release description lists what was actually done and changed.
+A new release must use a tag like `v1.6.0`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.5.8.1 release is prepared this way; the Android APK remains version 1.5.5. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top. The release description lists what was actually done and changed. Exception: release 1.5.8.1 is labeled “Minor changes” at the user's request; starting with the next release, actual changes are listed again even without a separate reminder.
 
 ![Update installation method chooser](docs/screenshot-update-choice.png)
 
@@ -204,7 +206,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 ```
 
-`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.8-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
+`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.5.8.1-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
 
 `build-android.ps1` builds `net9.0-android` and copies the signed APK to `dist\Ryadom-1.5.5-android.apk`. It expects Android SDK at `C:\Android\Sdk` and JDK at `C:\Android\jdk` (override with `-SdkDirectory` and `-JdkDirectory`). The signing key defaults to `%USERPROFILE%\.android\ryadom-release.keystore`, and the password is read from `RYADOM_ANDROID_KEYSTORE_PASSWORD` or from `ryadom-release-password.txt` next to the key. The private key and password are not part of the repository; without them the script builds a debug-signed APK suitable for testing only. Use the same key when installing updates over an existing version.
 
@@ -270,6 +272,8 @@ For 1.5.6, the What's new? button and the current-version window it opens, start
 For 1.5.7, checked: the hint shown when clicking the IP address before starting the server, copying the correct browser link by clicking the IP after starting the server, the collapsible Advanced settings section (collapsed by default; inside are the update check interval and ports with defaults 360 minutes, 47820, 47821, 47830), and the platform availability table in README. Core automated tests: 12/12.
 
 For 1.5.8, checked: automatic opening of the QR code window when starting the server from the header and from Settings, the full link shown under the QR code, copying that link by clicking it (the clipboard was restored after the check), reopening the window by clicking the IP address after closing, and keeping the server running. Core automated tests: 12/12.
+
+For 1.5.8.1, the three update modes were checked against a local test release API: the chooser with three options, selecting On button, automatic download and SHA-256 verification with an Update now button appearing and no automatic installation, saving the `promptToInstall` mode in `config.json`, three options in Settings, and switching back to Manual with the Update button and the GitHub link. Parsing and displaying the four-part version `1.5.8.1` were also checked. Core automated tests: 12/12.
 
 ## License
 

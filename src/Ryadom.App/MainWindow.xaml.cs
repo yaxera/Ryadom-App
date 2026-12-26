@@ -1045,22 +1045,25 @@ public partial class MainWindow : Window
             return;
         }
 
-        var automatic = _updateManager.IsAutomatic;
+        var mode = _coordinator.UpdateMode;
+        var manual = mode == UpdateInstallMode.Manual;
+        var automatic = mode == UpdateInstallMode.Automatic;
+        var prompt = mode == UpdateInstallMode.PromptToInstall;
         UpdateBarTitle.Text = $"Доступно обновление {release!.DisplayVersion}";
         UpdateBarProgress.Visibility = state == UpdateState.Downloading ? Visibility.Visible : Visibility.Collapsed;
         UpdateBarProgress.Value = _updateManager.ProgressPercent;
-        UpdateGithubButton.Visibility = automatic || state is UpdateState.Ready or UpdateState.Applying or UpdateState.DownloadFailed
+        UpdateGithubButton.Visibility = manual || automatic || state is UpdateState.Ready or UpdateState.Applying or UpdateState.DownloadFailed
             ? Visibility.Visible
             : Visibility.Collapsed;
 
         switch (state)
         {
             case UpdateState.Available:
-                UpdateBarSubtitle.Text = automatic
-                    ? "Начинаем загрузку обновления…"
-                    : "Нажмите «Обновить», чтобы выбрать способ установки.";
+                UpdateBarSubtitle.Text = manual
+                    ? "Нажмите «Обновить», чтобы открыть релиз на GitHub."
+                    : "Начинаем загрузку обновления…";
                 UpdateActionButton.Content = "Обновить";
-                UpdateActionButton.IsEnabled = true;
+                UpdateActionButton.IsEnabled = manual;
                 break;
             case UpdateState.Downloading:
                 var total = _updateManager.BytesTotal ?? 0;
@@ -1074,14 +1077,16 @@ public partial class MainWindow : Window
             case UpdateState.Ready:
                 UpdateBarSubtitle.Text = automatic
                     ? "Обновление загружено и проверено. Приложение перезапустится автоматически, когда не будет активных передач."
-                    : "Обновление загружено и проверено. Перезапустите приложение, чтобы установить его.";
-                UpdateActionButton.Content = "Перезапустить";
+                    : prompt
+                        ? "Обновление загружено и проверено. Нажмите «Обновиться», чтобы установить его."
+                        : "Обновление загружено и проверено. Установите его вручную с GitHub.";
+                UpdateActionButton.Content = prompt ? "Обновиться" : automatic ? "Перезапустить" : "Обновить";
                 UpdateActionButton.IsEnabled = true;
                 break;
             case UpdateState.DownloadFailed:
                 UpdateBarSubtitle.Text = _updateManager.ErrorMessage ??
                                          "Не удалось загрузить обновление. Попробуйте ещё раз.";
-                UpdateActionButton.Content = "Повторить";
+                UpdateActionButton.Content = manual ? "Обновить" : "Повторить";
                 UpdateActionButton.IsEnabled = true;
                 break;
             case UpdateState.Applying:
@@ -1096,24 +1101,41 @@ public partial class MainWindow : Window
 
     private void UpdateActionButton_Click(object sender, RoutedEventArgs e)
     {
+        var mode = _coordinator.UpdateMode;
         switch (_updateManager.State)
         {
             case UpdateState.Available:
-                ShowUpdateChoice();
-                break;
-            case UpdateState.DownloadFailed:
-                if (_updateManager.IsAutomatic)
+                if (mode == UpdateInstallMode.Manual)
                 {
-                    _ = _updateManager.DownloadAsync();
+                    ShowUpdateChoice();
                 }
                 else
                 {
+                    _ = _updateManager.DownloadAsync();
+                }
+
+                break;
+            case UpdateState.DownloadFailed:
+                if (mode == UpdateInstallMode.Manual)
+                {
                     ShowUpdateChoice();
+                }
+                else
+                {
+                    _ = _updateManager.DownloadAsync();
                 }
 
                 break;
             case UpdateState.Ready:
-                ApplyUpdateAndRestart();
+                if (mode == UpdateInstallMode.Manual)
+                {
+                    OpenLatestRelease();
+                }
+                else
+                {
+                    ApplyUpdateAndRestart();
+                }
+
                 break;
         }
     }
@@ -1144,13 +1166,13 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (chosen == UpdateInstallMode.Automatic)
+        if (chosen == UpdateInstallMode.Manual)
         {
-            _ = _updateManager.DownloadAsync();
+            OpenLatestRelease();
         }
         else
         {
-            OpenLatestRelease();
+            _ = _updateManager.DownloadAsync();
         }
     }
 

@@ -396,5 +396,18 @@
  "Ссылка для браузера": "Link for the browser",
  "Нажмите на ссылку, чтобы скопировать её.": "Click the link to copy it.",
  "Открыть QR-код и ссылку для телефона.": "Open the QR code and phone link.",
- "Запустите локальный сервер, чтобы открыть ссылку для телефона.": "Start the local server to open the phone link."
+ "Запустите локальный сервер, чтобы открыть ссылку для телефона.": "Start the local server to open the phone link.",
+ "Вручную — только с GitHub": "Manual — GitHub only",
+ "По кнопке — скачать автоматически, установить по нажатию «Обновиться»": "On button — download automatically, install after clicking “Update now”",
+ "Приложение само скачает и проверит обновление, но установит его только после нажатия кнопки «Обновиться».": "The app downloads and verifies the update automatically, but installs it only after the Update now button is clicked.",
+ "Автоматически — скачать и установить без кнопки": "Automatic — download and install without a button",
+ "При появлении новой версии откроется страница релиза на GitHub. Новую версию нужно будет скачать и заменить вручную.": "When a new version appears, the GitHub release page opens. You will need to download the new version and replace the file manually.",
+ "По кнопке — скачать заранее, установить по «Обновиться»": "On button — download in advance, install by clicking “Update now”",
+ "Обновление скачивается и проверяется автоматически, но не устанавливается само. В главном окне появится кнопка «Обновиться».": "The update is downloaded and verified automatically but is not installed by itself. An Update now button appears in the main window.",
+ "Автоматически всегда — скачивать и устанавливать без кнопки": "Always automatic — download and install without a button",
+ "Новые версии скачиваются в фоне, проверяются по SHA-256 и устанавливаются автоматически. Приложение перезапустится, когда не будет активных передач и выбранных файлов.": "New versions are downloaded in the background, verified by SHA-256, and installed automatically. The app will restart when there are no active transfers or selected files.",
+ "Нажмите «Обновить», чтобы открыть релиз на GitHub.": "Click “Update” to open the GitHub release.",
+ "Обновление загружено и проверено. Нажмите «Обновиться», чтобы установить его.": "The update has been downloaded and verified. Click “Update now” to install it.",
+ "Обновление загружено и проверено. Установите его вручную с GitHub.": "The update has been downloaded and verified. Install it manually from GitHub.",
+ "Обновиться": "Update now"
 }
