@@ -282,7 +282,7 @@ For 1.5.8.1, the three update modes were checked against a local test release AP
 
 For 1.5.8.2, real update checking via the GitHub API was verified: installed version 1.5.8.1 finds 1.5.8.2 and shows the update banner, while installed 1.5.8 reports “The latest version is installed” because its old parser drops the fourth component. Moving from 1.5.8 and earlier requires a one-time manual installation of 1.5.8.2; after that, update checking works. Core automated tests: 12/12.
 
-For 1.6, both channels were verified against a test releases API: with the Download beta versions switch off, stable 1.6 is not offered as an update over 1.6; after enabling the switch in Advanced settings, the app finds pre-release 1.6.1 and shows the update banner. The setting is saved in `config.json` (`includeBetaUpdates: true`). Core automated tests: 12/12; stable `1.6` and beta `1.6.1` version formatting and the releases-list request for the beta channel were checked.
+For 1.6, both channels were verified against a test releases API: with the Download beta versions switch off, stable 1.6 is not offered as an update over 1.6; after enabling the switch in Advanced settings, the app finds pre-release 1.6.1 and shows the update banner. The setting is saved in `config.json` (`includeBetaUpdates: true`). Core automated tests: 12/12; stable `1.6` and beta `1.6.1` version formatting and the releases-list request for the beta channel were checked. With the real GitHub API, installed 1.5.8.2 and 1.5.8 were verified to find stable 1.6; the old 1.5.8 displays it as 1.6.0.
 
 ## License
 
