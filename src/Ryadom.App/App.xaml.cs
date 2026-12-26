@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Windows;
@@ -13,10 +15,12 @@ public partial class App : Application
     private EventWaitHandle? _showEvent;
     private EventWaitHandle? _exitEvent;
     private Thread? _showThread;
+    private bool _restarting;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        WaitForRestartPredecessor();
         if (UpdateApplier.TryRun(e.Args, out var updateExitCode))
         {
             Shutdown(updateExitCode);
@@ -29,6 +33,10 @@ public partial class App : Application
             var profile = options.ProfileDirectory ?? Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Ryadom");
+            var store = new ConfigStore(profile);
+            var initialConfig = store.LoadOrCreate();
+            Loc.Initialize(initialConfig.Language);
+            LocalizationManager.Enable();
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(profile.ToLowerInvariant())))[..20];
             _instanceMutex = new Mutex(true, $"Local\\Ryadom-{hash}", out var isNewInstance);
             if (!isNewInstance)
@@ -36,8 +44,8 @@ public partial class App : Application
                 if (!SignalExistingInstance(hash))
                 {
                     MessageBox.Show(
-                        "«Рядом» уже запущен на этом компьютере. Откройте его окно через значок в трее.",
-                        "Рядом",
+                        Loc.T("«Рядом» уже запущен на этом компьютере. Откройте его окно через значок в трее."),
+                        Loc.T("Рядом"),
                         MessageBoxButton.OK,
                         MessageBoxImage.Information);
                 }
@@ -46,7 +54,7 @@ public partial class App : Application
                 return;
             }
 
-            _coordinator = new TransferCoordinator(new ConfigStore(profile), options.ToCoordinatorOptions());
+            _coordinator = new TransferCoordinator(store, options.ToCoordinatorOptions());
             _coordinator.Start();
             _updateManager = new UpdateManager(_coordinator, profile);
             var window = new MainWindow(_coordinator, _updateManager);
@@ -54,15 +62,122 @@ public partial class App : Application
             window.Show();
             _updateManager.Start();
             StartShowRequestListener(hash);
+            if (!_coordinator.LanguageChosen)
+            {
+                ShowFirstRunLanguageChoice(window);
+            }
         }
         catch (Exception ex)
         {
             MessageBox.Show(
-                "Не удалось запустить «Рядом».\n\n" + ex.Message,
-                "Рядом",
+                Loc.T("Не удалось запустить «Рядом».\n\n") + ex.Message,
+                Loc.T("Рядом"),
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
             Shutdown(1);
+        }
+    }
+
+    private void ShowFirstRunLanguageChoice(MainWindow owner)
+    {
+        if (_coordinator is null)
+        {
+            return;
+        }
+
+        var dialog = new LanguageChoiceWindow(_coordinator.Language) { Owner = owner };
+        dialog.ShowDialog();
+        if (dialog.SelectedLanguage is not { } language)
+        {
+            return;
+        }
+
+        try
+        {
+            _coordinator.SetLanguage(language);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                Loc.T("Не удалось сохранить язык: ") + ex.Message,
+                Loc.T("Рядом"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return;
+        }
+
+        if (language != Loc.Current)
+        {
+            RestartForLanguage();
+        }
+    }
+
+    public void RestartForLanguage()
+    {
+        if (_restarting)
+        {
+            return;
+        }
+
+        var executable = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(executable))
+        {
+            ShowRestartError(null);
+            return;
+        }
+
+        try
+        {
+            var info = new ProcessStartInfo
+            {
+                FileName = executable,
+                UseShellExecute = false,
+                WorkingDirectory = Environment.CurrentDirectory
+            };
+            foreach (var argument in Environment.GetCommandLineArgs().Skip(1))
+            {
+                info.ArgumentList.Add(argument);
+            }
+
+            info.Environment["RYADOM_RESTART_WAIT_PID"] = Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
+            Process.Start(info);
+            _restarting = true;
+            Shutdown(0);
+        }
+        catch (Exception ex)
+        {
+            ShowRestartError(ex);
+        }
+    }
+
+    private void ShowRestartError(Exception? ex)
+    {
+        var message = Loc.T("Не удалось перезапустить приложение. Закройте и откройте его вручную.");
+        if (ex is not null)
+        {
+            message += "\n\n" + ex.Message;
+        }
+
+        MessageBox.Show(message, Loc.T("Рядом"), MessageBoxButton.OK, MessageBoxImage.Error);
+    }
+
+    private static void WaitForRestartPredecessor()
+    {
+        var value = Environment.GetEnvironmentVariable("RYADOM_RESTART_WAIT_PID");
+        Environment.SetEnvironmentVariable("RYADOM_RESTART_WAIT_PID", null);
+        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var processId) ||
+            processId == Environment.ProcessId)
+        {
+            return;
+        }
+
+        try
+        {
+            using var previous = Process.GetProcessById(processId);
+            previous.WaitForExit(8000);
+        }
+        catch
+        {
         }
     }
 

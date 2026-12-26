@@ -20,6 +20,8 @@ public sealed class AppConfig
     public UpdateInstallMode UpdateMode { get; set; } = UpdateInstallMode.Manual;
     public bool AlwaysMinimizeToTray { get; set; }
     public bool PlayNotificationSounds { get; set; } = true;
+    public AppLanguage Language { get; set; } = AppLanguage.English;
+    public bool LanguageChosen { get; set; }
 }
 
 public sealed class CoordinatorOptions
@@ -98,6 +100,11 @@ public sealed class ConfigStore
             config.ReceiveFolder = GetDefaultReceiveFolder();
             changed = true;
         }
+        else if (TryMigrateLegacyReceiveFolder(config.ReceiveFolder, out var migratedFolder))
+        {
+            config.ReceiveFolder = migratedFolder;
+            changed = true;
+        }
 
         if (config.TcpPort is < 1024 or > 65535)
         {
@@ -121,6 +128,12 @@ public sealed class ConfigStore
         if (!Enum.IsDefined(typeof(UpdateInstallMode), config.UpdateMode))
         {
             config.UpdateMode = UpdateInstallMode.Manual;
+            changed = true;
+        }
+
+        if (!Enum.IsDefined(typeof(AppLanguage), config.Language))
+        {
+            config.Language = AppLanguage.English;
             changed = true;
         }
 
@@ -201,7 +214,52 @@ public sealed class ConfigStore
             downloads = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         }
 
-        return Path.Combine(downloads, "Рядом");
+        return Path.Combine(downloads, "Ryadom");
+    }
+
+    /// <summary>
+    /// The app used to create its default receive folder with the Cyrillic name.
+    /// Move that folder once so every path created by the app uses Latin letters.
+    /// </summary>
+    private static bool TryMigrateLegacyReceiveFolder(string currentFolder, out string migratedFolder)
+    {
+        migratedFolder = currentFolder;
+        if (OperatingSystem.IsAndroid())
+        {
+            return false;
+        }
+
+        try
+        {
+            var defaultFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(GetDefaultReceiveFolder()));
+            var downloads = Path.GetDirectoryName(defaultFolder) ?? "";
+            var legacyFolder = Path.Combine(downloads, "Рядом");
+            var current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentFolder));
+            if (!string.Equals(current, legacyFolder, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (Directory.Exists(legacyFolder) && !Directory.Exists(defaultFolder))
+            {
+                try
+                {
+                    Directory.Move(legacyFolder, defaultFolder);
+                }
+                catch
+                {
+                    // If the folder is in use, keep using it and try again on the next launch.
+                    return false;
+                }
+            }
+
+            migratedFolder = defaultFolder;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 }
 

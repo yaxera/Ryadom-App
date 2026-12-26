@@ -112,7 +112,7 @@ internal static class Program
         var first = store.LoadOrCreate();
         Assert(IdentityCrypto.IsValidIdentity(first.DeviceId, first.PrivateKey), "идентификатор должен быть валиден");
         Assert(!string.IsNullOrWhiteSpace(first.DisplayName), "имя по умолчанию");
-        Assert(first.ReceiveFolder.EndsWith("Рядом", StringComparison.OrdinalIgnoreCase), "папка приёма по умолчанию");
+        Assert(first.ReceiveFolder.EndsWith("Ryadom", StringComparison.OrdinalIgnoreCase), "папка приёма по умолчанию — с латинским именем Ryadom");
         var second = new ConfigStore(dir).LoadOrCreate();
         Equal(first.DeviceId, second.DeviceId, "идентификатор сохраняется между запусками");
 
@@ -126,6 +126,8 @@ internal static class Program
         Equal(UpdateInstallMode.Manual, first.UpdateMode, "режим обновлений по умолчанию — ручной");
         Assert(!first.AlwaysMinimizeToTray, "сворачивание в трей по умолчанию выключено");
         Assert(first.PlayNotificationSounds, "звуковые уведомления включены по умолчанию");
+        Equal(AppLanguage.English, first.Language, "язык по умолчанию для первого запуска — английский");
+        Assert(!first.LanguageChosen, "первый запуск требует выбора языка");
         return Task.CompletedTask;
     }
 
@@ -139,10 +141,13 @@ internal static class Program
             coordinator.SetUpdateMode(UpdateInstallMode.Automatic);
             coordinator.SetAlwaysMinimizeToTray(true);
             coordinator.SetPlayNotificationSounds(false);
+            coordinator.SetLanguage(AppLanguage.Russian);
             var json = File.ReadAllText(store.ConfigPath, Encoding.UTF8);
             Assert(json.Contains("\"updateMode\": \"automatic\"", StringComparison.Ordinal), "режим обновлений сохраняется строкой в JSON");
             Assert(json.Contains("\"alwaysMinimizeToTray\": true", StringComparison.Ordinal), "настройка трея сохраняется в JSON");
             Assert(json.Contains("\"playNotificationSounds\": false", StringComparison.Ordinal), "настройка звуков сохраняется в JSON");
+            Assert(json.Contains("\"language\": \"russian\"", StringComparison.Ordinal), "выбранный язык сохраняется в JSON");
+            Assert(json.Contains("\"languageChosen\": true", StringComparison.Ordinal), "отметка о выборе языка сохраняется в JSON");
         }
         finally
         {
@@ -155,6 +160,8 @@ internal static class Program
             Equal(UpdateInstallMode.Automatic, reloaded.UpdateMode, "режим обновлений восстанавливается после перезапуска");
             Assert(reloaded.AlwaysMinimizeToTray, "настройка трея восстанавливается после перезапуска");
             Assert(!reloaded.PlayNotificationSounds, "настройка звуков восстанавливается после перезапуска");
+            Equal(AppLanguage.Russian, reloaded.Language, "язык восстанавливается после перезапуска");
+            Assert(reloaded.LanguageChosen, "выбор языка сохраняется после перезапуска");
             reloaded.SetAlwaysMinimizeToTray(false);
             Assert(!new ConfigStore(dir).LoadOrCreate().AlwaysMinimizeToTray, "настройка трея выключается и сохраняется");
             reloaded.SetPlayNotificationSounds(true);

@@ -1,0 +1,109 @@
+[Русский](CHANGELOG.md) | **English**
+
+# Changelog
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [1.5.0] — 2026-12-26
+
+### Added
+
+- Complete localization of the Windows interface into English and Russian: main window, transfer cards and statuses, incoming request, settings, notifications, tray, close and update dialogs, protocol and error messages.
+- On first launch the app opens in English and shows an **English / Русский** language chooser. The choice is saved in the configuration (`language`, `languageChosen`) and is not asked again.
+- An “Interface language” section in Settings to switch between English and Russian. After a change the app restarts automatically; choosing Russian for the first time restarts it immediately from the chooser.
+- Latin names for every folder created by the app: `Downloads\Ryadom`, `%LOCALAPPDATA%\Ryadom`, `ryadom-temp`. The legacy receive folder `Downloads\Рядом` is migrated automatically to `Downloads\Ryadom`.
+- Full English translations of README (`README.en.md`) and the changelog (`CHANGELOG.en.md`) with language switch links at the top; Russian remains the base language for documentation and releases.
+- Configuration tests now cover the default English language, mandatory first-run language choice, saving the choice, and the Latin receive path.
+
+### Changed
+
+- The English interface is separated from the code: Russian strings remain the base, while the English translation is applied through the embedded `LocalizationEnglish.json` dictionary. Data-bound texts (names, statuses, progress) are translated without breaking WPF bindings.
+- The Android interface is not translated in this release; its APK is rebuilt as 1.5.0 with the shared updated `Ryadom.Core`.
+- Windows and Android application versions are bumped to 1.5.0.
+
+## [1.4.0] — 2026-12-26
+
+### Added
+
+- Native version for Android 11+ (`.NET for Android`, `net9.0-android`, APK for `arm64-v8a` and `x86_64`).
+- The same protocol and local-network discovery as the Windows version: Windows and Android devices see each other and can exchange files and folders.
+- Incoming transfer confirmation on Android with a file list, total size, and the “Accept from this computer without confirmation” checkbox.
+- Multiple-file and folder selection via the system SAF picker, nested-folder preservation, progress, cancellation, and opening completed files by tapping their names.
+- Three notification sounds (request, successful send, successful receive) and a sound toggle in Android settings.
+- Trusted devices with switches in Android settings.
+- Background operation through a foreground service with a persistent notification, plus notifications for incoming requests and completed transfers.
+- Files received on Android are copied automatically to public “Downloads / Ryadom” and can also be opened from transfer history through FileProvider.
+- GitHub update check and a button to open the APK release in settings; the check does not install an APK automatically.
+
+### Changed
+
+- `Ryadom.Core` now targets `net8.0` instead of `net8.0-windows`, so the same protocol implementation is used on Windows and Android. A safe default folder path was added for Android.
+- Windows application version bumped to 1.4.0; Windows and Android are published in one release.
+- Added the `build-android.ps1` script and a separate Android signing key kept outside the repository.
+
+## [1.3.0] — 2026-12-26
+
+### Added
+
+- Update method chooser when clicking “Update” in the main window: “Always automatic” or “Manual”.
+- The choice is saved in settings (`UpdateMode`) and applied immediately to the found update. The Updates section in Settings lets you change the mode at any time.
+- “Always automatic” starts downloading and installing immediately; “Manual” opens the latest GitHub release.
+- A clear error message when the release lacks a suitable update file.
+
+### Changed
+
+- Labels and descriptions in Settings now match the same wording: “Always automatic — download and install” and “Manual — open the release on GitHub”.
+- The update banner hint in manual mode now mentions choosing an installation method.
+
+## [1.2.0] — 2026-12-26
+
+### Added
+
+- Three original short sound cues: incoming transfer request, successful send, and successful save on the recipient's computer. Sounds play asynchronously and never block transfers.
+- “Sound notifications” toggle in Settings (enabled by default).
+- Clickable file names in completed transfer cards: clicking opens the file in the default Windows application. Incoming transfers use the actual paths after name conflicts are resolved; outgoing transfers use the original files.
+- For transfers with many files, the first six links, the number of remaining files, and an “Open folder” button are shown.
+- When the app is minimized to tray and a transfer request arrives, the confirmation window opens automatically.
+
+### Changed
+
+- Local file paths (`LocalFilePaths`) were added to transfer snapshots, and `TransferCoordinator` now records final paths after a successful receive.
+- Integration tests now cover sender and recipient paths, including a file renamed due to a name conflict.
+
+## [1.1.0] — 2026-12-26
+
+### Added
+
+- Checks for new GitHub releases at startup and every 6 hours; when a new version is available, an “Update” button appears in the main window.
+- Two update modes in Settings: manual (open the latest release on GitHub) and automatic (download the EXE, verify SHA-256, and restart when there are no active transfers or selected files).
+- Update installer: a temporary copy of the app waits for the old process to exit, atomically replaces `Ryadom.exe`, and starts the new version. If automatic installation is not possible, manual GitHub download remains available.
+- Minimize to system tray: on close, the window asks whether to keep the app in tray or exit, with an “Always minimize to tray when clicking X” checkbox. The setting is also available in settings.
+- Tray icon with “Open Ryadom” / “Exit” menu; launching the app again reveals the existing window from tray.
+- In automatic mode, an update never restarts the app during transfers, file selection, or open dialogs.
+
+### Changed
+
+- Project repository: [yaxera/Ryadom-App](https://github.com/yaxera/Ryadom-App), made publicly accessible.
+- Build: added the `Ryadom.Tray` project (WinForms tray icon); app version bumped to 1.1.0.
+- Integration suite expanded to 12 scenarios (update/tray settings, release check, SHA-256 download, and EXE replacement).
+
+## [1.0.0] — 2026-12-26
+
+First release of Ryadom.
+
+### Added
+
+- Local-network computer discovery via UDP beacons and online/offline status.
+- Sending files and folders by dragging them into the window or through a file dialog; nested folders are preserved.
+- Recipient selection, send/receive progress, and cancellation of an active transfer.
+- Incoming transfer confirmation window with files, sender, and total size.
+- Trusted computers: automatic receiving from selected devices, with trust management in Settings.
+- Receive-folder selection; protection of existing files from overwrite with `(1)`, `(2)`, etc.
+- Transfer offers signed with ECDSA P-256 and file integrity checked with SHA-256 before saving.
+- Single self-contained `Ryadom.exe` build for Windows 10/11 x64, user guide, and firewall setup script.
+
+### Known limitations
+
+- Local-network transfer is unencrypted.
+- No resume after a dropped connection and no background operation after closing the window.
+- Transfer history for the current session and recently seen offline computers are not persisted between launches.

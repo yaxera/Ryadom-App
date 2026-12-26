@@ -49,13 +49,15 @@ try {
     Copy-Item -LiteralPath (Join-Path $packaging 'Allow-Firewall.cmd') -Destination $packageDir -Force
     Copy-Item -LiteralPath (Join-Path $packaging 'Allow-Firewall.ps1') -Destination $packageDir -Force
 
-    # Give the Russian quick-start a UTF-8 BOM so it opens correctly in older Notepad.
+    # Give both quick-start guides a UTF-8 BOM so they open correctly in older Notepad.
     $readmeText = [IO.File]::ReadAllText((Join-Path $packaging 'README.txt'), [Text.Encoding]::UTF8)
     [IO.File]::WriteAllText((Join-Path $packageDir 'README.txt'), $readmeText, (New-Object Text.UTF8Encoding($true)))
+    $readmeEnText = [IO.File]::ReadAllText((Join-Path $packaging 'README.en.txt'), [Text.Encoding]::UTF8)
+    [IO.File]::WriteAllText((Join-Path $packageDir 'README.en.txt'), $readmeEnText, (New-Object Text.UTF8Encoding($true)))
 
     if (-not $NoZip) {
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        $zip = Join-Path $dist 'Ryadom-1.4.0-win-x64.zip'
+        $zip = Join-Path $dist 'Ryadom-1.5.0-win-x64.zip'
         if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
         [IO.Compression.ZipFile]::CreateFromDirectory(
             $packageDir,
@@ -66,7 +68,7 @@ try {
 
     $sizeMb = [math]::Round((Get-Item -LiteralPath $publishedExe).Length / 1MB, 1)
     Remove-Item -LiteralPath $publishDir -Recurse -Force
-    Write-Host "Ready: dist\Ryadom.exe ($sizeMb MB), dist\Ryadom\, dist\Ryadom-1.4.0-win-x64.zip" -ForegroundColor Green
+    Write-Host "Ready: dist\Ryadom.exe ($sizeMb MB), dist\Ryadom\, dist\Ryadom-1.5.0-win-x64.zip" -ForegroundColor Green
 }
 finally {
     Pop-Location

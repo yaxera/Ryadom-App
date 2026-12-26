@@ -24,17 +24,22 @@ internal static class UiText
         };
     }
 
-    public static string Files(int count) => Plural(count, "файл", "файла", "файлов");
+    public static string Files(int count) =>
+        Loc.IsEnglish
+            ? Math.Abs(count) == 1 ? "file" : "files"
+            : Plural(count, "файл", "файла", "файлов");
 
     public static string FormatSize(long bytes)
     {
         if (bytes < 1024)
         {
-            return $"{Math.Max(0, bytes)} Б";
+            return $"{Math.Max(0, bytes)} {(Loc.IsEnglish ? "B" : "Б")}";
         }
 
         var value = (double)bytes;
-        var units = new[] { "КБ", "МБ", "ГБ", "ТБ" };
+        var units = Loc.IsEnglish
+            ? new[] { "KB", "MB", "GB", "TB" }
+            : new[] { "КБ", "МБ", "ГБ", "ТБ" };
         var unitIndex = -1;
         do
         {
@@ -44,7 +49,7 @@ internal static class UiText
         while (value >= 1024 && unitIndex < units.Length - 1);
 
         var format = value >= 100 ? "0" : "0.#";
-        return $"{value.ToString(format, Ru)} {units[unitIndex]}";
+        return $"{value.ToString(format, Loc.IsEnglish ? CultureInfo.GetCultureInfo("en-US") : Ru)} {units[unitIndex]}";
     }
 
     public static string FolderName(string? path)

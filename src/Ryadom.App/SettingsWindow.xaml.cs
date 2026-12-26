@@ -32,6 +32,7 @@ public partial class SettingsWindow : Window
         UpdateTrustedSummary();
         RefreshTraySetting();
         RefreshSoundSetting();
+        RefreshLanguageSetting();
         RefreshUpdateSettings();
         _loading = false;
 
@@ -75,6 +76,7 @@ public partial class SettingsWindow : Window
             UpdateTrustedSummary();
             RefreshTraySetting();
             RefreshSoundSetting();
+            RefreshLanguageSetting();
             RefreshUpdateSettings();
         });
 
@@ -93,6 +95,15 @@ public partial class SettingsWindow : Window
         var previous = _loading;
         _loading = true;
         SoundsCheck.IsChecked = _coordinator.PlayNotificationSounds;
+        _loading = previous;
+    }
+
+    private void RefreshLanguageSetting()
+    {
+        var previous = _loading;
+        _loading = true;
+        LanguageRussianRadio.IsChecked = _coordinator.Language == AppLanguage.Russian;
+        LanguageEnglishRadio.IsChecked = _coordinator.Language == AppLanguage.English;
         _loading = previous;
     }
 
@@ -216,6 +227,42 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void Language_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        var desired = LanguageEnglishRadio.IsChecked == true ? AppLanguage.English : AppLanguage.Russian;
+        if (desired == _coordinator.Language)
+        {
+            return;
+        }
+
+        try
+        {
+            _coordinator.SetLanguage(desired);
+        }
+        catch (Exception ex)
+        {
+            RefreshLanguageSetting();
+            MessageBox.Show(
+                this,
+                Loc.T("Не удалось сохранить язык: ") + ex.Message,
+                Loc.T("Рядом"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return;
+        }
+
+        Close();
+        if (Application.Current is App app)
+        {
+            app.RestartForLanguage();
+        }
+    }
+
     private void RefreshFolderText()
     {
         var folder = _coordinator.ReceiveFolder;
@@ -275,7 +322,9 @@ public partial class SettingsWindow : Window
         var count = _coordinator.GetTrustedDevices().Count;
         TrustedCountText.Text = count == 0
             ? "никого"
-            : $"{count} {UiText.Plural(count, "компьютер", "компьютера", "компьютеров")}";
+            : Loc.IsEnglish
+                ? $"{count} {(count == 1 ? "computer" : "computers")}"
+                : $"{count} {UiText.Plural(count, "компьютер", "компьютера", "компьютеров")}";
         TrustedCountBadge.Background = count > 0
             ? (System.Windows.Media.Brush)FindResource("AccentSoftBrush")
             : (System.Windows.Media.Brush)FindResource("QuietSurfaceBrush");

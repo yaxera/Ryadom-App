@@ -93,6 +93,8 @@ public sealed class TransferCoordinator : IDisposable
     public UpdateInstallMode UpdateMode { get { lock (_sync) { return _config.UpdateMode; } } }
     public bool AlwaysMinimizeToTray { get { lock (_sync) { return _config.AlwaysMinimizeToTray; } } }
     public bool PlayNotificationSounds { get { lock (_sync) { return _config.PlayNotificationSounds; } } }
+    public AppLanguage Language { get { lock (_sync) { return _config.Language; } } }
+    public bool LanguageChosen { get { lock (_sync) { return _config.LanguageChosen; } } }
     public int TcpPort { get { lock (_sync) { return _tcpPort; } } }
     public int UdpPort { get { lock (_sync) { return _udpPort; } } }
     public string LocalIpAddress => _localIpAddress;
@@ -286,6 +288,34 @@ public sealed class TransferCoordinator : IDisposable
             catch
             {
                 _config.PlayNotificationSounds = !playSounds;
+                throw;
+            }
+        }
+
+        RaiseConfigChanged();
+    }
+
+    public void SetLanguage(AppLanguage language)
+    {
+        lock (_sync)
+        {
+            if (_config.Language == language && _config.LanguageChosen)
+            {
+                return;
+            }
+
+            var previousLanguage = _config.Language;
+            var previousChosen = _config.LanguageChosen;
+            _config.Language = language;
+            _config.LanguageChosen = true;
+            try
+            {
+                _store.Save(_config);
+            }
+            catch
+            {
+                _config.Language = previousLanguage;
+                _config.LanguageChosen = previousChosen;
                 throw;
             }
         }

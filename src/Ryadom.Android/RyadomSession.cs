@@ -84,7 +84,7 @@ public sealed class RyadomSession : IDisposable
         EnsureInitialConfig();
 
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        _updateService = new UpdateService(_http, new Version(1, 4, 0));
+        _updateService = new UpdateService(_http, new Version(1, 5, 0));
         _soundPool = BuildSoundPool();
         _sounds[SoundCue.Request] = _soundPool.Load(_context, Resource.Raw.request, 1);
         _sounds[SoundCue.Sent] = _soundPool.Load(_context, Resource.Raw.sent, 1);

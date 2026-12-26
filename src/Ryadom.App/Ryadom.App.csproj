@@ -10,7 +10,7 @@
     <RootNamespace>Ryadom.App</RootNamespace>
     <ApplicationIcon>..\..\assets\Ryadom.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.4.0</Version>
+    <Version>1.5.0</Version>
     <Product>Рядом</Product>
     <AssemblyTitle>Рядом — файлы по локальной сети</AssemblyTitle>
     <Authors>Ryadom</Authors>
@@ -24,5 +24,6 @@
     <Resource Include="..\..\assets\logo-256.png" Link="Assets\logo-256.png" />
     <Resource Include="..\..\assets\Ryadom.ico" Link="Assets\Ryadom.ico" />
     <Resource Include="..\..\assets\sounds\*.wav" Link="Assets\Sounds\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="LocalizationEnglish.json" LogicalName="Ryadom.App.LocalizationEnglish.json" />
   </ItemGroup>
 </Project>

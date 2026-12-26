@@ -12,6 +12,12 @@ public enum UpdateInstallMode
     Automatic
 }
 
+public enum AppLanguage
+{
+    English,
+    Russian
+}
+
 public enum TransferStatus
 {
     Waiting,

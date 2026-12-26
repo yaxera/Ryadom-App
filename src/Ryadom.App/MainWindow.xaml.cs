@@ -114,7 +114,10 @@ public partial class MainWindow : Window
         _updateManager.StateChanged += UpdateManager_StateChanged;
         Application.Current.SessionEnding += App_SessionEnding;
 
-        _tray = new TrayIconHost("Рядом — файлы по локальной сети");
+        _tray = new TrayIconHost(
+            Loc.T("Рядом — файлы по локальной сети"),
+            Loc.T("Открыть Рядом"),
+            Loc.T("Выход"));
         _tray.OpenRequested += Tray_OpenRequested;
         _tray.ExitRequested += Tray_ExitRequested;
 
@@ -211,8 +214,8 @@ public partial class MainWindow : Window
         {
             _trayBalloonShown = true;
             _tray.ShowBalloon(
-                "Рядом",
-                "Приложение свёрнуто в трей и продолжает принимать файлы. Кликните по значку, чтобы открыть окно.");
+                Loc.T("Рядом"),
+                Loc.T("Приложение свёрнуто в трей и продолжает принимать файлы. Кликните по значку, чтобы открыть окно."));
         }
     }
 
@@ -1344,6 +1347,7 @@ public partial class MainWindow : Window
 
     private void ShowNotice(string message, NoticeKind kind, double seconds = 6)
     {
+        message = Loc.T(message);
         var (backgroundKey, foregroundKey, glyph) = kind switch
         {
             NoticeKind.Success => ("AccentSoftBrush", "SuccessBrush", "\uE73E"),
