@@ -20,6 +20,8 @@ public partial class SettingsWindow : Window
     private bool _closed;
     private bool _loading = true;
     private bool _updateUiLoading;
+    private bool _castModuleBusy;
+    private bool _smbModuleBusy;
 
     public SettingsWindow(TransferCoordinator coordinator, UpdateManager updateManager, PhoneUploadServer? phoneServer = null)
     {
@@ -41,6 +43,11 @@ public partial class SettingsWindow : Window
         RefreshUpdateIntervalSetting();
         RefreshPortsSettings();
         RefreshBetaUpdatesSetting();
+        RefreshAdvancedFeaturesSetting();
+        RefreshAllowDiscoverySetting();
+        RefreshDeviceKeyFingerprint();
+        RefreshCastModuleUi();
+        RefreshSmbModuleUi();
         _loading = false;
 
         coordinator.PeersChanged += Coordinator_PeersChanged;
@@ -171,6 +178,9 @@ public partial class SettingsWindow : Window
             RefreshUpdateIntervalSetting();
             RefreshPortsSettings();
             RefreshBetaUpdatesSetting();
+            RefreshAdvancedFeaturesSetting();
+            RefreshAllowDiscoverySetting();
+            RefreshDeviceKeyFingerprint();
         });
 
     private void UpdateManager_StateChanged() => Dispatch(RefreshUpdateSettings);
@@ -287,6 +297,420 @@ public partial class SettingsWindow : Window
         _loading = true;
         BetaUpdatesCheck.IsChecked = _coordinator.IncludeBetaUpdates;
         _loading = previous;
+    }
+
+    private void RefreshAdvancedFeaturesSetting()
+    {
+        var previous = _loading;
+        _loading = true;
+        ClipboardCheck.IsChecked = _coordinator.ClipboardSyncEnabled;
+        BroadcastCheck.IsChecked = _coordinator.BroadcastEnabled;
+        _loading = previous;
+    }
+
+    private void RefreshAllowDiscoverySetting()
+    {
+        var previous = _loading;
+        _loading = true;
+        AllowDiscoveryCheck.IsChecked = _coordinator.AllowDiscovery;
+        _loading = previous;
+    }
+
+    private void RefreshDeviceKeyFingerprint()
+    {
+        var id = _coordinator.DeviceId;
+        if (id.Length >= 8)
+        {
+            DeviceKeyFingerprintText.Text =
+                Loc.T("Отпечаток ключа") + $" {id[..4].ToUpperInvariant()} •••• {id[^4..].ToUpperInvariant()}";
+        }
+        else
+        {
+            DeviceKeyFingerprintText.Text = Loc.T("Отпечаток ключа недоступен");
+        }
+
+        DeviceKeyFingerprintText.ToolTip = id;
+    }
+
+    private void ShowAdvancedError(string message)
+    {
+        AdvancedFeaturesErrorText.Text = Loc.T(message);
+        AdvancedFeaturesErrorText.Foreground = (System.Windows.Media.Brush)FindResource("DangerBrush");
+        AdvancedFeaturesErrorText.Visibility = Visibility.Visible;
+    }
+
+    private void ShowAdvancedInfo(string message)
+    {
+        AdvancedFeaturesErrorText.Text = Loc.T(message);
+        AdvancedFeaturesErrorText.Foreground = (System.Windows.Media.Brush)FindResource("SuccessBrush");
+        AdvancedFeaturesErrorText.Visibility = Visibility.Visible;
+    }
+
+    private void ApplyFeatureChange(Action apply, Action revert, string errorPrefix)
+    {
+        AdvancedFeaturesErrorText.Visibility = Visibility.Collapsed;
+        try
+        {
+            apply();
+        }
+        catch (Exception ex)
+        {
+            revert();
+            ShowAdvancedError(errorPrefix + ex.Message);
+        }
+    }
+
+    private void Clipboard_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        var desired = ClipboardCheck.IsChecked == true;
+        if (desired == _coordinator.ClipboardSyncEnabled)
+        {
+            return;
+        }
+
+        ApplyFeatureChange(
+            () => _coordinator.SetClipboardSyncEnabled(desired),
+            RefreshAdvancedFeaturesSetting,
+            "Не удалось сохранить настройку буфера обмена: ");
+    }
+
+    private void Broadcast_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        var desired = BroadcastCheck.IsChecked == true;
+        if (desired == _coordinator.BroadcastEnabled)
+        {
+            return;
+        }
+
+        ApplyFeatureChange(
+            () => _coordinator.SetBroadcastEnabled(desired),
+            RefreshAdvancedFeaturesSetting,
+            "Не удалось сохранить настройку рассылки: ");
+    }
+
+    private void RefreshSmbModuleUi()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        var installed = SmbModuleService.IsInstalled;
+        SmbModuleStatusText.Text = Loc.T(installed
+            ? _coordinator.SmbEnabled
+                ? "Модуль установлен и включён. Управление — в главном окне → «Модули и функции»."
+                : "Модуль установлен, выключен. Включите его в главном окне → «Модули и функции»."
+            : "Модуль не установлен.");
+        SmbModuleDownloadButton.Content = Loc.T(installed ? "Переустановить модуль" : "Скачать и установить");
+        SmbModuleDownloadButton.IsEnabled = !_smbModuleBusy;
+        SmbModuleInstallFileButton.IsEnabled = !_smbModuleBusy;
+        SmbModuleRemoveButton.IsEnabled = installed && !_smbModuleBusy;
+        if (_smbModuleBusy)
+        {
+            SmbModuleStatusText.Text = Loc.T("Загрузка модуля…");
+        }
+    }
+
+    private async void SmbModuleDownload_Click(object sender, RoutedEventArgs e)
+    {
+        if (_smbModuleBusy)
+        {
+            return;
+        }
+
+        _smbModuleBusy = true;
+        RefreshSmbModuleUi();
+        try
+        {
+            var progress = new Progress<double>(value =>
+            {
+                if (!_closed)
+                {
+                    SmbModuleStatusText.Text = Loc.T($"Загрузка… {value * 100:0}%");
+                }
+            });
+            await SmbModuleService.DownloadAndInstallAsync(progress);
+            if (!_closed)
+            {
+                ShowAdvancedInfo("Модуль сетевой папки SMB установлен. Включите его в главном окне → «Модули и функции».");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_closed)
+            {
+                ShowAdvancedError("Не удалось установить модуль сетевой папки SMB: " + ex.Message);
+            }
+        }
+        finally
+        {
+            _smbModuleBusy = false;
+            RefreshSmbModuleUi();
+        }
+    }
+
+    private async void SmbModuleInstallFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (_smbModuleBusy)
+        {
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = Loc.T("Выберите архив модуля сетевой папки SMB"),
+            Multiselect = false,
+            CheckFileExists = true,
+            Filter = "Архив модуля (*.zip)|*.zip|Все файлы|*.*"
+        };
+        try
+        {
+            var local = SmbModuleService.LocalPackagePath;
+            if (File.Exists(local))
+            {
+                dialog.InitialDirectory = Path.GetDirectoryName(local);
+                dialog.FileName = Path.GetFileName(local);
+            }
+        }
+        catch
+        {
+        }
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        _smbModuleBusy = true;
+        RefreshSmbModuleUi();
+        try
+        {
+            await SmbModuleService.InstallFromFileAsync(dialog.FileName);
+            if (!_closed)
+            {
+                ShowAdvancedInfo("Модуль сетевой папки SMB установлен. Включите его в главном окне → «Модули и функции».");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_closed)
+            {
+                ShowAdvancedError("Не удалось установить модуль сетевой папки SMB: " + ex.Message);
+            }
+        }
+        finally
+        {
+            _smbModuleBusy = false;
+            RefreshSmbModuleUi();
+        }
+    }
+
+    private void SmbModuleRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (_smbModuleBusy)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_coordinator.SmbEnabled)
+            {
+                SmbModuleHost.SetEnabled(false);
+                _coordinator.SetSmbEnabled(false);
+            }
+
+            SmbModuleService.Uninstall();
+            ShowAdvancedInfo("Модуль сетевой папки SMB удалён.");
+        }
+        catch (Exception ex)
+        {
+            ShowAdvancedError("Не удалось удалить модуль сетевой папки SMB: " + ex.Message);
+        }
+
+        RefreshSmbModuleUi();
+    }
+
+    private void RefreshCastModuleUi()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        var installed = CastModuleService.IsInstalled;
+        CastModuleStatusText.Text = Loc.T(installed
+            ? _coordinator.CastModuleEnabled
+                ? "Модуль установлен и включён. Кнопка «Трансляция на ТВ» доступна в главном окне."
+                : "Модуль установлен, выключен. Включите его в главном окне → «Модули и функции»."
+            : "Модуль не установлен.");
+        CastModuleDownloadButton.Content = Loc.T(installed ? "Переустановить модуль" : "Скачать и установить");
+        CastModuleDownloadButton.IsEnabled = !_castModuleBusy;
+        CastModuleInstallFileButton.IsEnabled = !_castModuleBusy;
+        CastModuleRemoveButton.IsEnabled = installed && !_castModuleBusy;
+        if (_castModuleBusy)
+        {
+            CastModuleStatusText.Text = Loc.T("Загрузка модуля…");
+        }
+    }
+
+    private async void CastModuleDownload_Click(object sender, RoutedEventArgs e)
+    {
+        if (_castModuleBusy)
+        {
+            return;
+        }
+
+        _castModuleBusy = true;
+        RefreshCastModuleUi();
+        try
+        {
+            var progress = new Progress<double>(value =>
+            {
+                if (!_closed)
+                {
+                    CastModuleStatusText.Text = Loc.T($"Загрузка… {value * 100:0}%");
+                }
+            });
+            await CastModuleService.DownloadAndInstallAsync(progress);
+            if (!_closed)
+            {
+                _coordinator.SetCastModuleEnabled(true);
+                ShowAdvancedInfo("Модуль трансляции установлен и включён. Кнопка «Трансляция на ТВ» появилась в главном окне.");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_closed)
+            {
+                ShowAdvancedError("Не удалось установить модуль трансляции: " + ex.Message);
+            }
+        }
+        finally
+        {
+            _castModuleBusy = false;
+            RefreshCastModuleUi();
+        }
+    }
+
+    private async void CastModuleInstallFile_Click(object sender, RoutedEventArgs e)
+    {
+        if (_castModuleBusy)
+        {
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = Loc.T("Выберите архив модуля трансляции"),
+            Multiselect = false,
+            CheckFileExists = true,
+            Filter = "Архив модуля (*.zip)|*.zip|Все файлы|*.*"
+        };
+        try
+        {
+            var local = CastModuleService.LocalPackagePath;
+            if (File.Exists(local))
+            {
+                dialog.InitialDirectory = Path.GetDirectoryName(local);
+                dialog.FileName = Path.GetFileName(local);
+            }
+        }
+        catch
+        {
+        }
+
+        if (dialog.ShowDialog(this) != true)
+        {
+            return;
+        }
+
+        _castModuleBusy = true;
+        RefreshCastModuleUi();
+        try
+        {
+            await CastModuleService.InstallFromFileAsync(dialog.FileName);
+            if (!_closed)
+            {
+                _coordinator.SetCastModuleEnabled(true);
+                ShowAdvancedInfo("Модуль трансляции установлен и включён. Кнопка «Трансляция на ТВ» появилась в главном окне.");
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_closed)
+            {
+                ShowAdvancedError("Не удалось установить модуль трансляции: " + ex.Message);
+            }
+        }
+        finally
+        {
+            _castModuleBusy = false;
+            RefreshCastModuleUi();
+        }
+    }
+
+    private void CastModuleRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (_castModuleBusy)
+        {
+            return;
+        }
+
+        try
+        {
+            _coordinator.SetCastModuleEnabled(false);
+            CastModuleService.Uninstall();
+            ShowAdvancedInfo("Модуль трансляции удалён.");
+        }
+        catch (Exception ex)
+        {
+            ShowAdvancedError("Не удалось удалить модуль трансляции: " + ex.Message);
+        }
+
+        RefreshCastModuleUi();
+    }
+
+    private void AllowDiscovery_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        var desired = AllowDiscoveryCheck.IsChecked == true;
+        if (desired == _coordinator.AllowDiscovery)
+        {
+            return;
+        }
+
+        ShowAdvancedError("");
+        AdvancedFeaturesErrorText.Visibility = Visibility.Collapsed;
+        try
+        {
+            _coordinator.SetAllowDiscovery(desired);
+        }
+        catch (Exception ex)
+        {
+            RefreshAllowDiscoverySetting();
+            ShowAdvancedError("Не удалось сохранить видимость в сети: " + ex.Message);
+        }
+    }
+
+    private void WhatsNewButton_Click(object sender, RoutedEventArgs e)
+    {
+        var window = new WhatsNewWindow(_updateManager.CurrentVersionText) { Owner = this };
+        window.ShowDialog();
     }
 
     private void BetaUpdates_Changed(object sender, RoutedEventArgs e)

@@ -5,6 +5,138 @@ using Ryadom.Core;
 
 namespace Ryadom.App;
 
+public sealed class DeviceRowVm : INotifyPropertyChanged
+{
+    private string _name = "";
+    private string _ipAddress = "";
+    private string _deviceType = "desktop";
+    private string _appVersion = "";
+    private bool _isOnline;
+    private bool _isTrusted;
+    private DateTimeOffset _lastSeenUtc;
+    private bool _clipboardAvailable;
+    private bool _clipboardSyncEnabled;
+    private bool _isTransferring;
+    private double _progressPercent;
+    private bool _showBroadcastSelection;
+    private bool _isSelected;
+
+    public DeviceRowVm(string id)
+    {
+        Id = id;
+    }
+
+    public string Id { get; }
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public string Name { get => _name; private set => Set(ref _name, value); }
+    public string IpAddress { get => _ipAddress; private set => Set(ref _ipAddress, value); }
+    public string AppVersion { get => _appVersion; private set => Set(ref _appVersion, value); }
+    public bool IsOnline { get => _isOnline; private set => Set(ref _isOnline, value); }
+    public bool IsTrusted { get => _isTrusted; private set => Set(ref _isTrusted, value); }
+    public DateTimeOffset LastSeenUtc { get => _lastSeenUtc; private set => Set(ref _lastSeenUtc, value); }
+    public bool ClipboardAvailable { get => _clipboardAvailable; private set => Set(ref _clipboardAvailable, value); }
+    public bool ClipboardSyncEnabled { get => _clipboardSyncEnabled; private set => Set(ref _clipboardSyncEnabled, value); }
+    public bool IsTransferring { get => _isTransferring; private set => Set(ref _isTransferring, value); }
+    public double ProgressPercent { get => _progressPercent; private set => Set(ref _progressPercent, value); }
+    public bool ShowBroadcastSelection { get => _showBroadcastSelection; private set => Set(ref _showBroadcastSelection, value); }
+    public bool IsSelected { get => _isSelected; private set => Set(ref _isSelected, value); }
+
+    public bool IsPhone => string.Equals(_deviceType, "phone", StringComparison.OrdinalIgnoreCase);
+    public bool IsLaptop => string.Equals(_deviceType, "laptop", StringComparison.OrdinalIgnoreCase);
+    public bool IsTv => string.Equals(_deviceType, DeviceKinds.Tv, StringComparison.OrdinalIgnoreCase);
+    public string DeviceTypeLabel => IsPhone
+        ? Loc.T("Телефон")
+        : IsLaptop ? Loc.T("Ноутбук") : IsTv ? Loc.T("Телевизор") : Loc.T("Компьютер");
+    public string IconGlyph => IsPhone ? "\uE8EA" : IsLaptop ? "\uE7F8" : "\uE7F4";
+    public string LockGlyph => IsTrusted ? "\uE72E" : "\uE785";
+    public bool HasClipboard => IsOnline && ClipboardSyncEnabled && ClipboardAvailable;
+    public string ClipboardGlyph => "\uE8C8";
+    public Brush DotBrush => IsOnline ? UiPalette.Success : UiPalette.Subtle;
+    public Brush LockBrush => IsTrusted ? UiPalette.Accent : UiPalette.Subtle;
+    public Brush IconBackground => IsOnline ? UiPalette.AccentSoft : UiPalette.NeutralSoft;
+    public Brush IconForeground => IsOnline ? UiPalette.Accent : UiPalette.Muted;
+    public Brush NameBrush => IsOnline ? UiPalette.Ink : UiPalette.Muted;
+    public string ProgressText => $"{Math.Floor(ProgressPercent):0}%";
+    public string ToolTipText => IsOnline ? $"{Name}\n{IpAddress} · {Loc.T("в сети")}" : $"{Name}\n{Loc.T("не в сети")}";
+
+    public void Update(
+        PeerInfo peer,
+        bool isTrusted,
+        bool clipboardSyncEnabled,
+        bool isTransferring,
+        double progressPercent,
+        bool showBroadcastSelection = false,
+        bool isSelected = false)
+    {
+        _name = peer.Name;
+        _ipAddress = peer.IpAddress;
+        _deviceType = DeviceKinds.Normalize(peer.DeviceType);
+        _appVersion = peer.AppVersion ?? "";
+        _isOnline = peer.IsOnline;
+        _isTrusted = isTrusted;
+        _lastSeenUtc = peer.LastSeenUtc;
+        _clipboardAvailable = peer.ClipboardAvailable;
+        _clipboardSyncEnabled = clipboardSyncEnabled;
+        _isTransferring = isTransferring;
+        _progressPercent = progressPercent;
+        _showBroadcastSelection = showBroadcastSelection;
+        _isSelected = isSelected;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+    }
+
+    public void UpdateTransfer(bool isTransferring, double progressPercent)
+    {
+        _isTransferring = isTransferring;
+        _progressPercent = progressPercent;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsTransferring)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProgressPercent)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProgressText)));
+    }
+
+    private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return;
+        }
+
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+}
+
+public sealed class HistoryRowVm : INotifyPropertyChanged
+{
+    public string Id { get; init; } = "";
+    public DateTimeOffset SortUtc { get; init; }
+    public string PeerId { get; init; } = "";
+    public string PeerName { get; init; } = "";
+    public TransferDirection Direction { get; init; }
+    public bool IsActive { get; init; }
+    public bool IsOutgoing => Direction == TransferDirection.Outgoing;
+    public bool IsFailed { get; init; }
+    public string Title { get; init; } = "";
+    public string Subtitle { get; init; } = "";
+    public string FilesSummary { get; init; } = "";
+    public string StatusText { get; init; } = "";
+    public string StatusGlyph { get; init; } = "";
+    public string ActionKind { get; init; } = "";
+    public string ActionText { get; init; } = "";
+    public string ActionGlyph { get; init; } = "";
+    public string? OpenFolderPath { get; init; }
+    public double ProgressPercent { get; init; }
+    public bool ShowProgress => IsActive;
+    public bool HasAction => !string.IsNullOrEmpty(ActionKind);
+    public string ProgressText => $"{Math.Floor(ProgressPercent):0}%";
+    public Brush StatusBackground { get; init; } = UiPalette.AccentSoft;
+    public Brush StatusForeground { get; init; } = UiPalette.Accent;
+    public Brush IconBackground { get; init; } = UiPalette.AccentSoft;
+    public Brush IconForeground { get; init; } = UiPalette.Accent;
+    public string IconGlyph { get; init; } = "";
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public void Refresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+}
+
 public sealed class PeerVm : INotifyPropertyChanged
 {
     private string _name = "";
@@ -130,9 +262,12 @@ public sealed class PeerSettingsVm : INotifyPropertyChanged
     public bool IsOnline { get; }
     public string Details { get; }
     public string DeviceType { get; }
-    public string IconGlyph => string.Equals(DeviceType, "phone", StringComparison.OrdinalIgnoreCase)
-        ? "\uE8EA"
-        : "\uE7F8";
+    public string IconGlyph => DeviceKinds.Normalize(DeviceType) switch
+    {
+        DeviceKinds.Phone => "\uE8EA",
+        DeviceKinds.Laptop => "\uE7F8",
+        _ => "\uE7F4"
+    };
 
     public bool IsTrusted
     {

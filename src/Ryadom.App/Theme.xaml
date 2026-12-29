@@ -341,8 +341,8 @@
                                 Background="{StaticResource SurfaceBrush}"
                                 BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1.5"
                                 VerticalAlignment="Center">
-                            <Path x:Name="Check" Data="M 5,11 L 9,15 L 17,6.5"
-                                  Stroke="#FFFFFF" StrokeThickness="2.4"
+                            <Path x:Name="Check" Data="M 3.5,9.75 L 7.5,13.75 L 15.5,5.25"
+                                  Stroke="#FFFFFF" StrokeThickness="2.2"
                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
                                   Opacity="0" />
                         </Border>

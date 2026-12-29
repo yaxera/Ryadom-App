@@ -75,7 +75,9 @@ public partial class App : Application
                 return;
             }
 
-            _coordinator = new TransferCoordinator(store, options.ToCoordinatorOptions());
+            _coordinator = new TransferCoordinator(
+                store,
+                options.ToCoordinatorOptions(currentVersion, DeviceKinds.Current()));
             _coordinator.Start();
             _phoneServer = new PhoneUploadServer(_coordinator);
             _updateManager = new UpdateManager(_coordinator, profile);
@@ -87,6 +89,12 @@ public partial class App : Application
             if (!_coordinator.LanguageChosen)
             {
                 ShowFirstRunLanguageChoice(window);
+            }
+
+            if (!_restarting && !_coordinator.OnboardingCompleted)
+            {
+                var onboarding = new OnboardingWindow(_coordinator) { Owner = window };
+                onboarding.ShowDialog();
             }
 
             if (shouldShowWhatsNew)

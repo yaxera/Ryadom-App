@@ -25,6 +25,7 @@ internal static class Program
         try
         {
             await RunAsync("Конфигурация и стойкий идентификатор", () => TestConfig(testRoot));
+            await RunAsync("Буфер обмена, рассылка, история и новые поля обнаружения", () => TestNewFeatures(testRoot));
             await RunAsync("Обнаружение, переименование и уход в офлайн", () => TestDiscovery(testRoot));
             await RunAsync("Полный цикл: подтверждение, прогресс, вложенные папки, конфликты имён", () => TestMainTransferFlow(testRoot));
             await RunAsync("Отказ, запоминание доверия и автоматический приём", () => TestTrustFlow(testRoot));
@@ -36,6 +37,8 @@ internal static class Program
             await RunAsync("Проверка релиза GitHub и сравнение версий", () => TestUpdateCheck(testRoot));
             await RunAsync("Загрузка обновления с проверкой SHA-256", () => TestUpdateDownload(testRoot));
             await RunAsync("Замена EXE обновления", () => TestUpdateInstaller(testRoot));
+            await RunAsync("Трансляция на ТВ: протокол и HTTP-видео", () => TestCastProtocol(testRoot));
+            await RunAsync("Обнаружение ТВ-приёмника и порт трансляции", () => TestTvDiscovery(testRoot));
         }
         finally
         {
@@ -140,9 +143,149 @@ internal static class Program
         return Task.CompletedTask;
     }
 
+    private static async Task TestNewFeatures(string root)
+    {
+        await using var pair = await StartPairAsync(
+            root,
+            "features",
+            appVersion: "1.7",
+            deviceTypeA: "laptop",
+            deviceTypeB: "phone");
+
+        var seenB = pair.A.GetPeers().Single(p => p.Id == pair.B.DeviceId);
+        Equal("phone", seenB.DeviceType, "тип устройства из обнаружения");
+        Equal("1.7", seenB.AppVersion, "версия приложения из обнаружения");
+        Equal("laptop", pair.A.DeviceType, "локальный тип устройства");
+
+        pair.B.SetAllowDiscovery(false);
+        await WaitUntilAsync(
+            () => !pair.A.GetPeers().Single(p => p.Id == pair.B.DeviceId).IsOnline,
+            "скрытое устройство перестаёт быть видимым");
+        pair.B.SetAllowDiscovery(true);
+        await WaitUntilAsync(
+            () => pair.A.GetPeers().Any(p => p.Id == pair.B.DeviceId && p.IsOnline),
+            "устройство снова становится видимым");
+
+        pair.B.SetClipboardSyncEnabled(true);
+        pair.B.SetLocalClipboardText("текст в буфере");
+        await WaitUntilAsync(
+            () => pair.A.GetPeers().Single(p => p.Id == pair.B.DeviceId).ClipboardAvailable,
+            "доступность буфера приходит в discovery");
+        var clipboardText = await pair.A.FetchClipboardAsync(pair.B.DeviceId);
+        Equal("текст в буфере", clipboardText, "текст буфера получен с другого устройства");
+
+        var filePath = Path.Combine(pair.Root, "broadcast.txt");
+        File.WriteAllText(filePath, "рассылка");
+        var source = new SendSource(filePath, "broadcast.txt", new FileInfo(filePath).Length);
+
+        var broadcastRefused = false;
+        try
+        {
+            pair.A.BeginBroadcast(new[] { source });
+        }
+        catch (InvalidOperationException)
+        {
+            broadcastRefused = true;
+        }
+
+        Assert(broadcastRefused, "рассылка выключена по умолчанию");
+        pair.A.SetTrusted(pair.B.DeviceId, pair.B.DisplayName, true);
+        pair.A.SetBroadcastEnabled(true);
+        var broadcast = pair.A.BeginBroadcast(new[] { source });
+        Equal(1, broadcast.TransferIds.Count, "рассылка ушла одному доверенному устройству");
+        Equal(0, broadcast.SkippedNames.Count, "рассылка без пропущенных устройств");
+        await WaitUntilAsync(
+            () => pair.A.GetTransferSnapshots().Any(t => t.Id == broadcast.TransferIds[0] && t.Status == TransferStatus.Completed),
+            "рассылка доставлена");
+        await WaitUntilAsync(
+            () => pair.A.TransferHistory.Any(h => h.Id == broadcast.TransferIds[0] && h.Status == TransferStatus.Completed),
+            "история сохранила завершённую рассылку");
+
+        var outgoing = pair.A.TransferHistory.First(h => h.Id == broadcast.TransferIds[0]);
+        var repeatedId = pair.A.RepeatHistoryEntry(outgoing.Id);
+        await WaitUntilAsync(
+            () => pair.A.GetTransferSnapshots().Any(t => t.Id == repeatedId && t.Status == TransferStatus.Completed),
+            "повтор истории доставлен");
+        Assert(pair.A.TransferHistory.Count >= 2, "повтор добавлен в историю");
+
+        pair.A.SetBroadcastEnabled(false);
+        var selectiveRefused = false;
+        try
+        {
+            pair.A.BeginSendToMany(new[] { pair.B.DeviceId }, new[] { source });
+        }
+        catch (InvalidOperationException)
+        {
+            selectiveRefused = true;
+        }
+
+        Assert(selectiveRefused, "выборочная рассылка уважает общий переключатель");
+        pair.A.SetBroadcastEnabled(true);
+
+        var selective = pair.A.BeginSendToMany(
+            new[] { pair.B.DeviceId, pair.B.DeviceId, "missing-device" },
+            new[] { source });
+        Equal(1, selective.TransferIds.Count, "выборочная рассылка уходит только выбранному устройству");
+        Equal(0, selective.SkippedNames.Count, "неизвестный идентификатор не считается устройством в сети");
+        await WaitUntilAsync(
+            () => pair.A.GetTransferSnapshots().Any(t => t.Id == selective.TransferIds[0] && t.Status == TransferStatus.Completed),
+            "выборочная рассылка доставлена");
+
+        var noTargetsRefused = false;
+        try
+        {
+            pair.A.BeginSendToMany(new[] { "missing-device" }, new[] { source });
+        }
+        catch (InvalidOperationException)
+        {
+            noTargetsRefused = true;
+        }
+
+        Assert(noTargetsRefused, "выборочная рассылка без устройств в сети отклоняется");
+
+        await WaitUntilAsync(
+            () => pair.B.TransferHistory.Any(h => h.Id == repeatedId && h.Direction == TransferDirection.Incoming),
+            "входящая передача попала в историю получателя");
+        var incoming = pair.B.TransferHistory.First(h => h.Id == repeatedId);
+        var incomingRepeatRefused = false;
+        try
+        {
+            pair.B.RepeatHistoryEntry(incoming.Id);
+        }
+        catch (InvalidOperationException)
+        {
+            incomingRepeatRefused = true;
+        }
+
+        Assert(incomingRepeatRefused, "входящую передачу нельзя повторить как исходящую");
+
+        pair.B.SetLocalClipboardText(null);
+        await WaitUntilAsync(
+            () => !pair.A.GetPeers().Single(p => p.Id == pair.B.DeviceId).ClipboardAvailable,
+            "пустой буфер перестаёт быть доступным");
+        var clipboardRefused = false;
+        try
+        {
+            await pair.A.FetchClipboardAsync(pair.B.DeviceId);
+        }
+        catch (InvalidOperationException)
+        {
+            clipboardRefused = true;
+        }
+
+        Assert(clipboardRefused, "пустой буфер не отдаётся");
+
+        var savedA = new ConfigStore(Path.Combine(pair.Root, "A", "profile")).LoadOrCreate();
+        Assert(savedA.BroadcastEnabled, "настройка рассылки сохраняется");
+        Assert(savedA.TransferHistory.Count >= 2, "история передач сохраняется на диске");
+        var savedB = new ConfigStore(Path.Combine(pair.Root, "B", "profile")).LoadOrCreate();
+        Assert(savedB.ClipboardSyncEnabled, "настройка буфера сохраняется");
+    }
+
     private static Task TestUpdatePreferences(string root)
     {
         var dir = Path.Combine(root, "preferences");
+        var smbFolder = Path.Combine(dir, "smb-share");
         var store = new ConfigStore(dir);
         var coordinator = new TransferCoordinator(store);
         try
@@ -150,10 +293,15 @@ internal static class Program
             coordinator.SetUpdateMode(UpdateInstallMode.Automatic);
             coordinator.SetAlwaysMinimizeToTray(true);
             coordinator.SetPlayNotificationSounds(false);
+            Assert(!coordinator.TvCastEnabled, "трансляция на ТВ выключена по умолчанию");
+            coordinator.SetTvCastEnabled(true);
+            Assert(coordinator.CastModuleEnabled, "модуль трансляции включён по умолчанию");
+            coordinator.SetCastModuleEnabled(false);
             coordinator.SetLanguage(AppLanguage.Russian);
             coordinator.SetUpdateCheckIntervalMinutes(45);
             coordinator.SetPorts(47920, 47921, 47930);
             coordinator.SetIncludeBetaUpdates(true);
+            coordinator.SetSmbFolder(smbFolder);
             var json = File.ReadAllText(store.ConfigPath, Encoding.UTF8);
             Assert(json.Contains("\"updateMode\": \"automatic\"", StringComparison.Ordinal), "режим обновлений сохраняется строкой в JSON");
             Assert(json.Contains("\"alwaysMinimizeToTray\": true", StringComparison.Ordinal), "настройка трея сохраняется в JSON");
@@ -182,6 +330,9 @@ internal static class Program
             Equal(47921, reloaded.ConfiguredTcpPort, "TCP-порт восстанавливается после перезапуска");
             Equal(47930, reloaded.PhoneServerPort, "порт сервера телефона восстанавливается после перезапуска");
             Assert(reloaded.IncludeBetaUpdates, "настройка бета-версий восстанавливается после перезапуска");
+            Assert(reloaded.TvCastEnabled, "настройка трансляции на ТВ восстанавливается после перезапуска");
+            Assert(!reloaded.CastModuleEnabled, "выключенный модуль трансляции остаётся выключенным после перезапуска");
+            Equal(Path.GetFullPath(smbFolder), reloaded.SmbFolder, "папка SMB восстанавливается после перезапуска");
             reloaded.SetUpdateMode(UpdateInstallMode.PromptToInstall);
             var promptJson = File.ReadAllText(store.ConfigPath, Encoding.UTF8);
             Assert(promptJson.Contains("\"updateMode\": \"promptToInstall\"", StringComparison.Ordinal), "режим установки по кнопке сохраняется в JSON");
@@ -448,7 +599,238 @@ internal static class Program
         return ((IPEndPoint)udp.Client.LocalEndPoint!).Port;
     }
 
-    private static async Task<TestPair> StartPairAsync(string root, string label, TimeSpan? consentTimeout = null)
+    private static async Task TestCastProtocol(string root)
+    {
+        var dir = Path.Combine(root, "cast");
+        Directory.CreateDirectory(dir);
+        var file = Path.Combine(dir, "clip.bin");
+        var data = new byte[300_000];
+        new Random(12345).NextBytes(data);
+        await File.WriteAllBytesAsync(file, data);
+
+        var source = new CastVideoSource("clip.mp4", "video/mp4", data.Length, offset =>
+        {
+            var stream = new FileStream(file, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.Asynchronous);
+            stream.Position = offset;
+            return Task.FromResult<Stream>(stream);
+        });
+        await using var server = await LocalVideoServer.StartAsync(source);
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+
+        using var fullResponse = await http.GetAsync(server.Url);
+        fullResponse.EnsureSuccessStatusCode();
+        var fullBytes = await fullResponse.Content.ReadAsByteArrayAsync();
+        Assert(fullBytes.AsSpan().SequenceEqual(data), "видео отдаётся целиком по HTTP");
+        Equal("video/mp4", fullResponse.Content.Headers.ContentType?.MediaType ?? "", "тип видео в HTTP-ответе");
+        Assert(fullResponse.Headers.AcceptRanges.Contains("bytes"), "сервер сообщает Accept-Ranges");
+
+        using var rangeRequest = new HttpRequestMessage(HttpMethod.Get, server.Url);
+        rangeRequest.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(100, 199);
+        using var rangeResponse = await http.SendAsync(rangeRequest);
+        Equal(HttpStatusCode.PartialContent, rangeResponse.StatusCode, "Range возвращает 206");
+        var rangeBytes = await rangeResponse.Content.ReadAsByteArrayAsync();
+        Assert(rangeBytes.AsSpan().SequenceEqual(data.AsSpan(100, 100)), "Range возвращает нужный фрагмент");
+        Equal($"bytes 100-199/{data.Length}", rangeResponse.Content.Headers.ContentRange?.ToString() ?? "",
+            "Content-Range корректен");
+
+        using var badRange = new HttpRequestMessage(HttpMethod.Get, server.Url);
+        badRange.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(data.Length + 10, data.Length + 20);
+        using var badResponse = await http.SendAsync(badRange);
+        Equal(HttpStatusCode.RequestedRangeNotSatisfiable, badResponse.StatusCode,
+            "некорректный Range возвращает 416");
+
+        // Fake TV for the video handshake and a remote stop.
+        var videoListener = new TcpListener(IPAddress.Loopback, 0);
+        videoListener.Start();
+        var videoPort = ((IPEndPoint)videoListener.LocalEndpoint).Port;
+        var videoReceiver = Task.Run(async () =>
+        {
+            using var tcp = await videoListener.AcceptTcpClientAsync();
+            using var stream = tcp.GetStream();
+            using var helloDocument = await CastProtocol.ReadJsonAsync(stream, default);
+            var hello = helloDocument.RootElement;
+            Equal(CastProtocol.HelloType, CastProtocol.MessageType(hello) ?? "", "получен cast-hello");
+            Equal(CastProtocol.ModeVideo, CastProtocol.GetString(hello, "mode") ?? "", "режим видео");
+            Equal("Клип", CastProtocol.GetString(hello, "title") ?? "", "заголовок видео");
+            Equal(server.Url, CastProtocol.GetString(hello, "videoUrl") ?? "", "ссылка на видео");
+            await CastProtocol.WriteJsonAsync(stream,
+                new CastControlFrame { Type = CastProtocol.AcceptType }, default);
+            await CastProtocol.WriteJsonAsync(stream,
+                new CastControlFrame { Type = CastProtocol.StopType }, default);
+        });
+        using (var connectCts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+        {
+            using var videoClient = await CastSenderClient.ConnectAsync(
+                "127.0.0.1",
+                videoPort,
+                new CastHelloFrame
+                {
+                    SenderId = "sender",
+                    SenderName = "Тест",
+                    Mode = CastProtocol.ModeVideo,
+                    Title = "Клип",
+                    VideoUrl = server.Url
+                },
+                connectCts.Token);
+            var control = await videoClient.ReadControlAsync(connectCts.Token);
+            Equal(CastProtocol.StopType, control?.Type ?? "", "получен cast-stop");
+        }
+
+        await videoReceiver;
+        videoListener.Stop();
+
+        // Fake TV for a screen frame.
+        var screenListener = new TcpListener(IPAddress.Loopback, 0);
+        screenListener.Start();
+        var screenPort = ((IPEndPoint)screenListener.LocalEndpoint).Port;
+        var frame = new byte[4096];
+        for (var i = 0; i < frame.Length; i++)
+        {
+            frame[i] = (byte)(i % 251);
+        }
+
+        var screenReceiver = Task.Run(async () =>
+        {
+            using var tcp = await screenListener.AcceptTcpClientAsync();
+            using var stream = tcp.GetStream();
+            using var helloDocument = await CastProtocol.ReadJsonAsync(stream, default);
+            await CastProtocol.WriteJsonAsync(stream,
+                new CastControlFrame { Type = CastProtocol.AcceptType }, default);
+            var received = await CastProtocol.ReadFrameAsync(stream, CastProtocol.MaxFrameBytes, default);
+            Assert(received is not null && received.AsSpan().SequenceEqual(frame),
+                "кадр экрана передан без потерь");
+        });
+        using (var connectCts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+        {
+            using var screenClient = await CastSenderClient.ConnectAsync(
+                "127.0.0.1",
+                screenPort,
+                new CastHelloFrame
+                {
+                    SenderId = "sender",
+                    SenderName = "Тест",
+                    Mode = CastProtocol.ModeScreen
+                },
+                connectCts.Token);
+            Assert(!screenClient.SupportsTypedFrames && !screenClient.SupportsScreenAudio,
+                "старый приёмник получает прежние JPEG-кадры без звука");
+            await screenClient.SendScreenFrameAsync(frame, connectCts.Token);
+        }
+
+        await screenReceiver;
+        screenListener.Stop();
+
+        // New TV negotiates typed frames: concurrent JPEG and PCM writes must stay separated.
+        var typedListener = new TcpListener(IPAddress.Loopback, 0);
+        typedListener.Start();
+        var typedPort = ((IPEndPoint)typedListener.LocalEndpoint).Port;
+        var frame2 = new byte[1800];
+        new Random(23456).NextBytes(frame2);
+        var audioPcm = new byte[960];
+        new Random(34567).NextBytes(audioPcm);
+        using var typedTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var typedReceiver = Task.Run(async () =>
+        {
+            using var tcp = await typedListener.AcceptTcpClientAsync(typedTimeout.Token);
+            using var stream = tcp.GetStream();
+            using var helloDocument = await CastProtocol.ReadJsonAsync(stream, typedTimeout.Token);
+            var hello = helloDocument.RootElement;
+            Equal(CastProtocol.FrameVersion, CastProtocol.GetInt32(hello, "frameVersion") ?? 0,
+                "отправитель сообщает версию кадров");
+            var format = CastAudioFormat.FromHello(hello);
+            Assert(format is not null && format.IsPcm16, "метаданные PCM16 переданы в cast-hello");
+            Equal(44100, format!.SampleRate, "частота звука из cast-hello");
+            Equal(2, format.Channels, "каналы звука из cast-hello");
+            await CastProtocol.WriteJsonAsync(stream, new CastControlFrame
+            {
+                Type = CastProtocol.AcceptType,
+                FrameVersion = CastProtocol.FrameVersion,
+                Features = CastProtocol.FeatureScreenAudio
+            }, typedTimeout.Token);
+
+            var jpegFrames = 0;
+            var audioFrames = 0;
+            var receivedJpegs = new List<byte[]>();
+            for (var i = 0; i < 3; i++)
+            {
+                var payload = await CastProtocol.ReadFrameAsync(
+                    stream, CastProtocol.MaxFrameBytes, typedTimeout.Token);
+                Assert(payload is not null && payload.Length > 1, "получен типизированный кадр");
+                if (payload![0] == CastProtocol.FrameKindJpeg)
+                {
+                    jpegFrames++;
+                    receivedJpegs.Add(payload[1..]);
+                }
+                else if (payload[0] == CastProtocol.FrameKindAudioPcm16)
+                {
+                    audioFrames++;
+                    Assert(payload.AsSpan(1).SequenceEqual(audioPcm), "PCM-кадр передан без потерь");
+                }
+                else
+                {
+                    Assert(false, "неизвестный тип медиакадра");
+                }
+            }
+
+            Equal(2, jpegFrames, "получены два JPEG-кадра");
+            Equal(1, audioFrames, "получен один аудиокадр");
+            Assert(receivedJpegs.Any(p => p.AsSpan().SequenceEqual(frame)), "первый JPEG передан без потерь");
+            Assert(receivedJpegs.Any(p => p.AsSpan().SequenceEqual(frame2)), "второй JPEG передан без потерь");
+        });
+        using (var typedClientCts = CancellationTokenSource.CreateLinkedTokenSource(typedTimeout.Token))
+        {
+            using var typedClient = await CastSenderClient.ConnectAsync(
+                "127.0.0.1",
+                typedPort,
+                new CastHelloFrame
+                {
+                    SenderId = "sender",
+                    SenderName = "Тест",
+                    Mode = CastProtocol.ModeScreen,
+                    AudioSampleRate = 44100,
+                    AudioChannels = 2,
+                    AudioBits = 16,
+                    AudioEncoding = CastAudioFormat.Pcm16
+                },
+                typedClientCts.Token);
+            Assert(typedClient.SupportsTypedFrames, "новый приёмник подтверждает типизированные кадры");
+            Assert(typedClient.SupportsScreenAudio, "новый приёмник подтверждает приём звука");
+            await Task.WhenAll(
+                typedClient.SendScreenFrameAsync(frame, typedClientCts.Token),
+                typedClient.SendAudioFrameAsync(audioPcm, typedClientCts.Token),
+                typedClient.SendScreenFrameAsync(frame2, typedClientCts.Token));
+        }
+
+        await typedReceiver;
+        typedListener.Stop();
+    }
+
+    private static async Task TestTvDiscovery(string root)
+    {
+        await using var pair = await StartPairAsync(
+            root,
+            "tvcast",
+            appVersion: "1.0",
+            deviceTypeB: DeviceKinds.Tv,
+            castPortA: 49001,
+            castPortB: 49002);
+        var tv = pair.A.GetPeers().Single(p => p.Id == pair.B.DeviceId);
+        Equal(DeviceKinds.Tv, tv.DeviceType, "тип устройства tv из обнаружения");
+        Equal(49002, tv.CastPort, "порт трансляции телевизора из обнаружения");
+        var sender = pair.B.GetPeers().Single(p => p.Id == pair.A.DeviceId);
+        Equal(49001, sender.CastPort, "порт трансляции передаётся в обе стороны");
+    }
+
+    private static async Task<TestPair> StartPairAsync(
+        string root,
+        string label,
+        TimeSpan? consentTimeout = null,
+        string appVersion = "",
+        string deviceTypeA = "",
+        string deviceTypeB = "",
+        int castPortA = 0,
+        int castPortB = 0)
     {
         var caseRoot = Path.Combine(root, label);
         var inboxA = Path.Combine(caseRoot, "A", "inbox");
@@ -465,7 +847,10 @@ internal static class Program
             ExtraDiscoveryTargets = new[] { new IPEndPoint(IPAddress.Loopback, udpB) },
             AnnounceInterval = TimeSpan.FromMilliseconds(150),
             PeerTimeout = TimeSpan.FromMilliseconds(700),
-            ConsentTimeout = consentTimeout ?? TimeSpan.FromSeconds(5)
+            ConsentTimeout = consentTimeout ?? TimeSpan.FromSeconds(5),
+            AppVersion = appVersion,
+            DeviceType = deviceTypeA,
+            CastPort = castPortA
         });
         var b = new TransferCoordinator(new ConfigStore(Path.Combine(caseRoot, "B", "profile")), new CoordinatorOptions
         {
@@ -474,7 +859,10 @@ internal static class Program
             ExtraDiscoveryTargets = new[] { new IPEndPoint(IPAddress.Loopback, udpA) },
             AnnounceInterval = TimeSpan.FromMilliseconds(150),
             PeerTimeout = TimeSpan.FromMilliseconds(700),
-            ConsentTimeout = consentTimeout ?? TimeSpan.FromSeconds(5)
+            ConsentTimeout = consentTimeout ?? TimeSpan.FromSeconds(5),
+            AppVersion = appVersion,
+            DeviceType = deviceTypeB,
+            CastPort = castPortB
         });
         a.SetReceiveFolder(inboxA);
         b.SetReceiveFolder(inboxB);

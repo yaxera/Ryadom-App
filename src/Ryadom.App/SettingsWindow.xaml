@@ -2,11 +2,25 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Настройки — Рядом"
-        Width="668" Height="790"
+        Width="760" Height="900"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <Style x:Key="SectionEyebrow" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="Margin" Value="2,0,0,8" />
+        </Style>
+        <Style x:Key="FeatureCard" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource QuietSurfaceBrush}" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Padding" Value="13,11" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+    </Window.Resources>
     <Border Margin="20" CornerRadius="24" Background="{StaticResource SurfaceBrush}">
         <Border.Effect>
             <DropShadowEffect BlurRadius="38" ShadowDepth="10" Direction="270" Opacity="0.26" Color="#10241B" />
@@ -38,7 +52,8 @@
             <ScrollViewer Grid.Row="2" Margin="28,0,16,0" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled" Padding="0,0,10,4">
                 <StackPanel>
-                    <!-- Name -->
+                    <!-- Main settings -->
+                    <TextBlock Text="ОСНОВНЫЕ" Style="{StaticResource SectionEyebrow}" />
                     <TextBlock Text="Имя компьютера" FontSize="15" FontWeight="SemiBold" />
                     <TextBlock Text="Так вас увидят другие компьютеры в локальной сети." FontSize="12.5"
                                Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
@@ -56,10 +71,23 @@
                     <TextBlock x:Name="NameStatusText" FontSize="12" Margin="2,6,0,0" Visibility="Collapsed"
                                TextWrapping="Wrap" />
 
-                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
+                    <Grid Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,12,0">
+                            <TextBlock Text="Разрешить находить меня" FontSize="13.5" FontWeight="SemiBold" />
+                            <TextBlock Text="Другие устройства в этой сети смогут увидеть вас в списке."
+                                       FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                       Margin="0,3,0,0" />
+                        </StackPanel>
+                        <CheckBox x:Name="AllowDiscoveryCheck" Grid.Column="1" Style="{StaticResource SwitchCheckBox}"
+                                  Checked="AllowDiscovery_Changed" Unchecked="AllowDiscovery_Changed"
+                                  VerticalAlignment="Center" ToolTip="Разрешить находить меня" />
+                    </Grid>
 
-                    <!-- Interface language -->
-                    <TextBlock Text="Язык интерфейса" FontSize="15" FontWeight="SemiBold" />
+                    <TextBlock Text="Язык интерфейса" FontSize="15" FontWeight="SemiBold" Margin="0,18,0,0" />
                     <TextBlock Text="Язык приложения. После смены приложение перезапустится." FontSize="12.5"
                                Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
                     <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="13" Padding="12,10"
@@ -74,10 +102,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
-
-                    <!-- Receive folder -->
-                    <TextBlock Text="Куда сохранять файлы" FontSize="15" FontWeight="SemiBold" />
+                    <TextBlock Text="Папка приёма" FontSize="15" FontWeight="SemiBold" Margin="0,18,0,0" />
                     <TextBlock Text="Все входящие файлы попадают в эту папку. Если имя уже занято, новый файл получит пометку «(1)»."
                                FontSize="12.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                Margin="0,4,0,0" />
@@ -109,10 +134,55 @@
                     <TextBlock x:Name="FolderStatusText" FontSize="12" Margin="2,6,0,0" Visibility="Collapsed"
                                TextWrapping="Wrap" />
 
-                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
+                    <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="13" Padding="12,10"
+                            Margin="0,14,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="Звуковые уведомления" FontSize="13.5" FontWeight="SemiBold" />
+                                <TextBlock Text="Короткие сигналы при входящем запросе, успешной отправке и сохранении файлов у получателя."
+                                           FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                           Margin="0,3,0,0" />
+                            </StackPanel>
+                            <CheckBox x:Name="SoundsCheck" Grid.Column="1" Style="{StaticResource SwitchCheckBox}"
+                                      Checked="Sounds_Changed" Unchecked="Sounds_Changed"
+                                      VerticalAlignment="Center" ToolTip="Звуковые уведомления" />
+                        </Grid>
+                    </Border>
+                    <TextBlock x:Name="SoundsErrorText" FontSize="12" Foreground="{StaticResource DangerBrush}"
+                               Margin="2,6,0,0" Visibility="Collapsed" TextWrapping="Wrap" />
 
-                    <!-- Trusted computers -->
-                    <Grid>
+                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,16" />
+
+                    <!-- Security -->
+                    <TextBlock Text="БЕЗОПАСНОСТЬ" Style="{StaticResource SectionEyebrow}" />
+                    <TextBlock Text="Ключ устройства" FontSize="15" FontWeight="SemiBold" />
+                    <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="13" Padding="12,10"
+                            Margin="0,10,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="36" Height="36" CornerRadius="11" Background="{StaticResource AccentSoftBrush}">
+                                <TextBlock Text="&#xE8D7;" FontFamily="{StaticResource IconFont}" FontSize="17"
+                                           Foreground="{StaticResource AccentBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="DeviceKeyFingerprintText" Text="Отпечаток ключа устройства"
+                                           FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock Text="Ключ используется для подтверждения устройства. Закрытый ключ хранится только здесь и не показывается."
+                                           FontSize="11.5" Foreground="{StaticResource MutedBrush}"
+                                           TextWrapping="Wrap" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Grid Margin="0,16,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -177,9 +247,144 @@
                     <TextBlock x:Name="TrustErrorText" FontSize="12" Foreground="{StaticResource DangerBrush}"
                                Margin="2,6,0,0" Visibility="Collapsed" TextWrapping="Wrap" />
 
-                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
+                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,14" />
+
+                    <!-- Advanced features -->
+                    <Expander x:Name="AdvancedFeaturesExpander" IsExpanded="True"
+                              Foreground="{StaticResource InkBrush}" FontSize="15" FontWeight="SemiBold">
+                        <Expander.Header>
+                            <StackPanel Margin="2,0,0,0">
+                                <TextBlock Text="Расширенные функции" FontSize="15" FontWeight="SemiBold"
+                                           Foreground="{StaticResource InkBrush}" />
+                                <TextBlock Text="Сворачиваемый раздел · по умолчанию всё выключено" FontSize="11.5"
+                                           Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </Expander.Header>
+                        <StackPanel Margin="0,12,0,0">
+                            <Border Style="{StaticResource FeatureCard}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="36" Height="36" CornerRadius="11" Background="{StaticResource AccentSoftBrush}">
+                                        <TextBlock Text="&#xE8C8;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                                   Foreground="{StaticResource AccentBrush}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="11,0,12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Синхронизация буфера обмена" FontSize="13.5" FontWeight="SemiBold" />
+                                        <TextBlock Text="Текст из буфера рядом появится в списке устройств."
+                                                   FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="ClipboardCheck" Grid.Column="2" Style="{StaticResource SwitchCheckBox}"
+                                              Checked="Clipboard_Changed" Unchecked="Clipboard_Changed"
+                                              VerticalAlignment="Center" ToolTip="Синхронизация буфера обмена" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource FeatureCard}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="36" Height="36" CornerRadius="11" Background="{StaticResource AccentSoftBrush}">
+                                        <TextBlock Text="&#xE701;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                                   Foreground="{StaticResource AccentBrush}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="11,0,12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Широковещательная рассылка" FontSize="13.5" FontWeight="SemiBold" />
+                                        <TextBlock Text="Отправка файлов сразу всем доверенным устройствам."
+                                                   FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                                   Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="BroadcastCheck" Grid.Column="2" Style="{StaticResource SwitchCheckBox}"
+                                              Checked="Broadcast_Changed" Unchecked="Broadcast_Changed"
+                                              VerticalAlignment="Center" ToolTip="Широковещательная рассылка" />
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource FeatureCard}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="36" Height="36" CornerRadius="11" Background="{StaticResource AccentSoftBrush}">
+                                            <TextBlock Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                                       Foreground="{StaticResource AccentBrush}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="11,0,12,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Сетевая папка (SMB)" FontSize="13.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="Общая папка для обмена файлами в локальной сети. Модуль загружается отдельно."
+                                                       FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                                       Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock x:Name="SmbModuleStatusText" FontSize="11.5"
+                                               Foreground="{StaticResource MutedBrush}" Margin="0,9,0,0" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                                        <Button x:Name="SmbModuleDownloadButton" Style="{StaticResource PrimaryButton}"
+                                                Content="Скачать и установить" Height="34" MinHeight="34"
+                                                Padding="11,4" FontSize="12" Click="SmbModuleDownload_Click" />
+                                        <Button x:Name="SmbModuleInstallFileButton" Style="{StaticResource GhostButton}"
+                                                Content="Установить из файла" Height="34" MinHeight="34"
+                                                Padding="11,4" FontSize="12" Margin="6,0,0,0" Click="SmbModuleInstallFile_Click" />
+                                        <Button x:Name="SmbModuleRemoveButton" Style="{StaticResource GhostButton}"
+                                                Content="Удалить" Height="34" MinHeight="34"
+                                                Padding="11,4" FontSize="12" Margin="6,0,0,0" Click="SmbModuleRemove_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource FeatureCard}">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="36" Height="36" CornerRadius="11" Background="{StaticResource AccentSoftBrush}">
+                                            <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                                                       Foreground="{StaticResource AccentBrush}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="11,0,12,0" VerticalAlignment="Center">
+                                            <TextBlock Text="Трансляция на ТВ" FontSize="13.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="Экран со звуком и видео на телевизоре с приложением «Ryadom.Cast». Альфа-модуль, загружается отдельно."
+                                                       FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                                       Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock x:Name="CastModuleStatusText" FontSize="11.5"
+                                               Foreground="{StaticResource MutedBrush}" Margin="0,9,0,0" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                                        <Button x:Name="CastModuleDownloadButton" Style="{StaticResource PrimaryButton}"
+                                                Content="Скачать и установить" Height="34" MinHeight="34"
+                                                Padding="11,4" FontSize="12" Click="CastModuleDownload_Click" />
+                                        <Button x:Name="CastModuleInstallFileButton" Style="{StaticResource GhostButton}"
+                                                Content="Установить из файла" Height="34" MinHeight="34"
+                                                Padding="11,4" FontSize="12" Margin="6,0,0,0" Click="CastModuleInstallFile_Click" />
+                                        <Button x:Name="CastModuleRemoveButton" Style="{StaticResource GhostButton}"
+                                                Content="Удалить" Height="34" MinHeight="34"
+                                                Padding="11,4" FontSize="12" Margin="6,0,0,0" Click="CastModuleRemove_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                            <TextBlock x:Name="AdvancedFeaturesErrorText" FontSize="12"
+                                       Foreground="{StaticResource DangerBrush}" Margin="2,4,0,0"
+                                       Visibility="Collapsed" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Expander>
+
+                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,18,0,16" />
 
                     <!-- Updates -->
+                    <TextBlock Text="ОБНОВЛЕНИЯ" Style="{StaticResource SectionEyebrow}" />
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -220,6 +425,7 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock x:Name="UpdateStatusText" Text="Проверим обновления при запуске…"
                                    FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
@@ -227,166 +433,28 @@
                         <Button x:Name="CheckUpdatesButton" Grid.Column="1" Style="{StaticResource GhostButton}"
                                 Content="Проверить обновления" Click="CheckUpdatesButton_Click"
                                 Padding="9,5" FontSize="12.5" VerticalAlignment="Center" />
+                        <Button Grid.Column="2" Style="{StaticResource GhostButton}" Content="Что нового?"
+                                Click="WhatsNewButton_Click" Padding="9,5" FontSize="12.5"
+                                VerticalAlignment="Center" Margin="4,0,0,0" />
                     </Grid>
-
-                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
-
-                    <!-- Sounds -->
-                    <TextBlock Text="Звуки" FontSize="15" FontWeight="SemiBold" />
-                    <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
-                            Margin="0,10,0,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="Звуковые уведомления" FontSize="13.5" FontWeight="SemiBold" />
-                                <TextBlock Text="Короткие сигналы при входящем запросе, успешной отправке и сохранении файлов у получателя."
-                                           FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                                           Margin="0,3,0,0" />
-                            </StackPanel>
-                            <CheckBox x:Name="SoundsCheck" Grid.Column="1" Style="{StaticResource SwitchCheckBox}"
-                                      Checked="Sounds_Changed" Unchecked="Sounds_Changed"
-                                      VerticalAlignment="Center"
-                                      ToolTip="Звуковые уведомления" />
-                        </Grid>
-                    </Border>
-                    <TextBlock x:Name="SoundsErrorText" FontSize="12" Foreground="{StaticResource DangerBrush}"
-                               Margin="2,6,0,0" Visibility="Collapsed" TextWrapping="Wrap" />
-
-                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
-
-                    <!-- Receive from phone via browser -->
-                    <TextBlock Text="Приём с телефона" FontSize="15" FontWeight="SemiBold" />
-                    <TextBlock Text="Запустите сервер на компьютере и откройте ссылку в браузере телефона — Android или iPhone. Файлы сохранятся в папку приёма."
-                               FontSize="12.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                               Margin="0,4,0,0" />
-                    <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
-                            Margin="0,10,0,0">
-                        <StackPanel>
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,10,0">
-                                    <TextBlock x:Name="PhoneServerStatusText" Text="Сервер остановлен"
-                                               FontSize="13.5" FontWeight="SemiBold" />
-                                    <TextBlock Text="Пока сервер запущен, любой в этой сети, у кого есть ссылка, может отправить файлы на этот компьютер. Остановите сервер после передачи."
-                                               FontSize="12" Foreground="{StaticResource MutedBrush}"
-                                               TextWrapping="Wrap" Margin="0,3,0,0" />
-                                </StackPanel>
-                                <Button x:Name="PhoneServerButton" Grid.Column="1" Style="{StaticResource GhostButton}"
-                                        Content="Запустить сервер" Click="PhoneServerButton_Click"
-                                        Padding="10,6" FontSize="12.5" VerticalAlignment="Top" />
-                            </Grid>
-                            <StackPanel x:Name="PhoneServerLinkPanel" Margin="0,11,0,0" Visibility="Collapsed">
-                                <TextBlock Text="Ссылка для телефона" FontSize="12.5" FontWeight="SemiBold" />
-                                <TextBox x:Name="PhoneServerUrlBox" Style="{StaticResource InputTextBox}"
-                                         IsReadOnly="True" Margin="0,6,0,0" FontSize="12.5"
-                                         AutomationProperties.Name="Ссылка для телефона" />
-                                <Button x:Name="PhoneServerCopyButton" HorizontalAlignment="Left"
-                                        Style="{StaticResource GhostButton}" Content="Копировать ссылку"
-                                        Click="PhoneServerCopyButton_Click" Padding="10,6" FontSize="12.5"
-                                        Margin="0,7,0,0" />
-                            </StackPanel>
-                            <TextBlock x:Name="PhoneServerErrorText" FontSize="12"
-                                       Foreground="{StaticResource DangerBrush}" Margin="2,6,0,0"
-                                       Visibility="Collapsed" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,18" />
-
-                    <!-- Closing behavior -->
-                    <TextBlock Text="Поведение при закрытии" FontSize="15" FontWeight="SemiBold" />
-                    <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
-                            Margin="0,10,0,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="Сворачивать в трей при нажатии на крестик" FontSize="13.5"
-                                           FontWeight="SemiBold" />
-                                <TextBlock Text="Приложение останется в трее и продолжит принимать файлы. Полностью выйти можно через меню значка «Рядом»."
-                                           FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                                           Margin="0,3,0,0" />
-                            </StackPanel>
-                            <CheckBox x:Name="TrayAlwaysCheck" Grid.Column="1" Style="{StaticResource SwitchCheckBox}"
-                                      Checked="TrayAlways_Changed" Unchecked="TrayAlways_Changed"
-                                      VerticalAlignment="Center"
-                                      ToolTip="Всегда сворачивать в трей при нажатии на крестик" />
-                        </Grid>
-                    </Border>
-                    <TextBlock x:Name="TrayErrorText" FontSize="12" Foreground="{StaticResource DangerBrush}"
-                               Margin="2,6,0,0" Visibility="Collapsed" TextWrapping="Wrap" />
 
                     <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,20,0,14" />
 
-                    <!-- Advanced settings, collapsed by default -->
-                    <Expander x:Name="AdvancedSettingsExpander" IsExpanded="False"
+                    <!-- Existing extra settings, collapsed by default -->
+                    <Expander x:Name="ExtraSettingsExpander" IsExpanded="False"
                               Foreground="{StaticResource InkBrush}" FontSize="15" FontWeight="SemiBold">
                         <Expander.Header>
-                            <TextBlock Text="Продвинутые настройки" FontSize="15" FontWeight="SemiBold"
-                                       Foreground="{StaticResource InkBrush}" Margin="2,0,0,0" />
+                            <StackPanel Margin="2,0,0,0">
+                                <TextBlock Text="Дополнительно" FontSize="15" FontWeight="SemiBold"
+                                           Foreground="{StaticResource InkBrush}" />
+                                <TextBlock Text="Приём с телефона, поведение при закрытии, продвинутые настройки и порты"
+                                           FontSize="11.5" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
+                            </StackPanel>
                         </Expander.Header>
                         <StackPanel Margin="0,12,0,0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Проверять обновления каждые" FontSize="12.5"
-                                           Foreground="{StaticResource InkBrush}" VerticalAlignment="Center" />
-                                <TextBox x:Name="UpdateIntervalBox" Grid.Column="1" Style="{StaticResource InputTextBox}"
-                                         Width="62" Height="34" MinHeight="34" MaxLength="5" Margin="8,0,0,0"
-                                         Padding="8,4" FontSize="12.5" VerticalContentAlignment="Center"
-                                         AutomationProperties.Name="Проверять обновления каждые, минут" />
-                                <TextBlock Grid.Column="2" Text="мин" FontSize="12.5"
-                                           Foreground="{StaticResource MutedBrush}"
-                                           VerticalAlignment="Center" Margin="6,0,0,0" />
-                                <Button Grid.Column="4" Style="{StaticResource GhostButton}" Content="Сохранить"
-                                        Click="UpdateInterval_Save" Padding="10,6" FontSize="12.5"
-                                        VerticalAlignment="Center" />
-                            </Grid>
-                            <TextBlock x:Name="UpdateIntervalStatusText" FontSize="12"
-                                       Foreground="{StaticResource MutedBrush}" Margin="2,5,0,0"
-                                       TextWrapping="Wrap" Visibility="Collapsed" />
-
-                            <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
-                                    Margin="0,10,0,0">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Скачивать бета-версии" FontSize="13.5"
-                                                   FontWeight="SemiBold" />
-                                        <TextBlock Text="Включать предварительные бета-версии 1.х.х при поиске обновлений. Выключено — только главные версии 1.х."
-                                                   FontSize="12" Foreground="{StaticResource MutedBrush}"
-                                                   TextWrapping="Wrap" Margin="0,3,0,0" />
-                                    </StackPanel>
-                                    <CheckBox x:Name="BetaUpdatesCheck" Grid.Column="1"
-                                              Style="{StaticResource SwitchCheckBox}"
-                                              Checked="BetaUpdates_Changed" Unchecked="BetaUpdates_Changed"
-                                              VerticalAlignment="Center" ToolTip="Скачивать бета-версии" />
-                                </Grid>
-                            </Border>
-                            <TextBlock x:Name="BetaUpdatesErrorText" FontSize="12"
-                                       Foreground="{StaticResource DangerBrush}" Margin="2,6,0,0"
-                                       Visibility="Collapsed" TextWrapping="Wrap" />
-
-                            <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,18,0,14" />
-
-                            <TextBlock Text="Порты" FontSize="15" FontWeight="SemiBold" />
-                            <TextBlock Text="Изменения вступят в силу после перезапуска приложения. По умолчанию: UDP 47820, TCP 47821, сервер телефона 47830."
+                            <!-- Receive from phone via browser -->
+                            <TextBlock Text="Приём с телефона" FontSize="15" FontWeight="SemiBold" />
+                            <TextBlock Text="Запустите сервер на компьютере и откройте ссылку в браузере телефона — Android или iPhone. Файлы сохранятся в папку приёма."
                                        FontSize="12.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                        Margin="0,4,0,0" />
                             <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
@@ -395,49 +463,172 @@
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <StackPanel Margin="0,0,8,0">
-                                            <TextBlock Text="Поиск (UDP)" FontSize="12"
-                                                       Foreground="{StaticResource MutedBrush}" />
-                                            <TextBox x:Name="UdpPortBox" Style="{StaticResource InputTextBox}"
-                                                     Margin="0,5,0,0" FontSize="12.5" MaxLength="5"
-                                                     AutomationProperties.Name="Порт поиска UDP" />
+                                        <StackPanel Margin="0,0,10,0">
+                                            <TextBlock x:Name="PhoneServerStatusText" Text="Сервер остановлен"
+                                                       FontSize="13.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="Пока сервер запущен, любой в этой сети, у кого есть ссылка, может отправить файлы на этот компьютер. Остановите сервер после передачи."
+                                                       FontSize="12" Foreground="{StaticResource MutedBrush}"
+                                                       TextWrapping="Wrap" Margin="0,3,0,0" />
                                         </StackPanel>
-                                        <StackPanel Grid.Column="1" Margin="0,0,8,0">
-                                            <TextBlock Text="Передача (TCP)" FontSize="12"
-                                                       Foreground="{StaticResource MutedBrush}" />
-                                            <TextBox x:Name="TcpPortBox" Style="{StaticResource InputTextBox}"
-                                                     Margin="0,5,0,0" FontSize="12.5" MaxLength="5"
-                                                     AutomationProperties.Name="Порт передачи TCP" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="2">
-                                            <TextBlock Text="Сервер телефона" FontSize="12"
-                                                       Foreground="{StaticResource MutedBrush}" />
-                                            <TextBox x:Name="PhonePortBox" Style="{StaticResource InputTextBox}"
-                                                     Margin="0,5,0,0" FontSize="12.5" MaxLength="5"
-                                                     AutomationProperties.Name="Порт сервера телефона" />
-                                        </StackPanel>
+                                        <Button x:Name="PhoneServerButton" Grid.Column="1" Style="{StaticResource GhostButton}"
+                                                Content="Запустить сервер" Click="PhoneServerButton_Click"
+                                                Padding="10,6" FontSize="12.5" VerticalAlignment="Top" />
                                     </Grid>
-                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                        <Button Style="{StaticResource GhostButton}" Content="Сохранить порты"
-                                                Click="PortsSave_Click" Padding="10,6" FontSize="12.5" />
-                                        <Button x:Name="PortsRestartButton" Style="{StaticResource PrimaryButton}"
-                                                Content="Перезапустить" Click="PortsRestart_Click"
-                                                Padding="10,6" FontSize="12.5" Margin="8,0,0,0"
-                                                Visibility="Collapsed" />
+                                    <StackPanel x:Name="PhoneServerLinkPanel" Margin="0,11,0,0" Visibility="Collapsed">
+                                        <TextBlock Text="Ссылка для телефона" FontSize="12.5" FontWeight="SemiBold" />
+                                        <TextBox x:Name="PhoneServerUrlBox" Style="{StaticResource InputTextBox}"
+                                                 IsReadOnly="True" Margin="0,6,0,0" FontSize="12.5"
+                                                 AutomationProperties.Name="Ссылка для телефона" />
+                                        <Button x:Name="PhoneServerCopyButton" HorizontalAlignment="Left"
+                                                Style="{StaticResource GhostButton}" Content="Копировать ссылку"
+                                                Click="PhoneServerCopyButton_Click" Padding="10,6" FontSize="12.5"
+                                                Margin="0,7,0,0" />
                                     </StackPanel>
-                                    <TextBlock x:Name="PortsStatusText" FontSize="12"
-                                               Foreground="{StaticResource MutedBrush}"
-                                               Margin="2,6,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+                                    <TextBlock x:Name="PhoneServerErrorText" FontSize="12"
+                                               Foreground="{StaticResource DangerBrush}" Margin="2,6,0,0"
+                                               Visibility="Collapsed" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Border>
+
+                            <TextBlock Text="Поведение при закрытии" FontSize="15" FontWeight="SemiBold" Margin="0,18,0,0" />
+                            <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
+                                    Margin="0,10,0,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Сворачивать в трей при нажатии на крестик" FontSize="13.5"
+                                                   FontWeight="SemiBold" />
+                                        <TextBlock Text="Приложение останется в трее и продолжит принимать файлы. Полностью выйти можно через меню значка «Рядом»."
+                                                   FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                                   Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <CheckBox x:Name="TrayAlwaysCheck" Grid.Column="1" Style="{StaticResource SwitchCheckBox}"
+                                              Checked="TrayAlways_Changed" Unchecked="TrayAlways_Changed"
+                                              VerticalAlignment="Center"
+                                              ToolTip="Всегда сворачивать в трей при нажатии на крестик" />
+                                </Grid>
+                            </Border>
+                            <TextBlock x:Name="TrayErrorText" FontSize="12" Foreground="{StaticResource DangerBrush}"
+                                       Margin="2,6,0,0" Visibility="Collapsed" TextWrapping="Wrap" />
+
+                            <Expander x:Name="AdvancedSettingsExpander" IsExpanded="False" Margin="0,16,0,0"
+                                      Foreground="{StaticResource InkBrush}" FontSize="15" FontWeight="SemiBold">
+                                <Expander.Header>
+                                    <TextBlock Text="Продвинутые настройки" FontSize="15" FontWeight="SemiBold"
+                                               Foreground="{StaticResource InkBrush}" Margin="2,0,0,0" />
+                                </Expander.Header>
+                                <StackPanel Margin="0,12,0,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Проверять обновления каждые" FontSize="12.5"
+                                                   Foreground="{StaticResource InkBrush}" VerticalAlignment="Center" />
+                                        <TextBox x:Name="UpdateIntervalBox" Grid.Column="1" Style="{StaticResource InputTextBox}"
+                                                 Width="62" Height="34" MinHeight="34" MaxLength="5" Margin="8,0,0,0"
+                                                 Padding="8,4" FontSize="12.5" VerticalContentAlignment="Center"
+                                                 AutomationProperties.Name="Проверять обновления каждые, минут" />
+                                        <TextBlock Grid.Column="2" Text="мин" FontSize="12.5"
+                                                   Foreground="{StaticResource MutedBrush}"
+                                                   VerticalAlignment="Center" Margin="6,0,0,0" />
+                                        <Button Grid.Column="4" Style="{StaticResource GhostButton}" Content="Сохранить"
+                                                Click="UpdateInterval_Save" Padding="10,6" FontSize="12.5"
+                                                VerticalAlignment="Center" />
+                                    </Grid>
+                                    <TextBlock x:Name="UpdateIntervalStatusText" FontSize="12"
+                                               Foreground="{StaticResource MutedBrush}" Margin="2,5,0,0"
+                                               TextWrapping="Wrap" Visibility="Collapsed" />
+
+                                    <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
+                                            Margin="0,10,0,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,12,0">
+                                                <TextBlock Text="Скачивать бета-версии" FontSize="13.5"
+                                                           FontWeight="SemiBold" />
+                                                <TextBlock Text="Включать предварительные бета-версии 1.х.х при поиске обновлений. Выключено — только главные версии 1.х."
+                                                           FontSize="12" Foreground="{StaticResource MutedBrush}"
+                                                           TextWrapping="Wrap" Margin="0,3,0,0" />
+                                            </StackPanel>
+                                            <CheckBox x:Name="BetaUpdatesCheck" Grid.Column="1"
+                                                      Style="{StaticResource SwitchCheckBox}"
+                                                      Checked="BetaUpdates_Changed" Unchecked="BetaUpdates_Changed"
+                                                      VerticalAlignment="Center" ToolTip="Скачивать бета-версии" />
+                                        </Grid>
+                                    </Border>
+                                    <TextBlock x:Name="BetaUpdatesErrorText" FontSize="12"
+                                               Foreground="{StaticResource DangerBrush}" Margin="2,6,0,0"
+                                               Visibility="Collapsed" TextWrapping="Wrap" />
+
+                                    <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,18,0,14" />
+
+                                    <TextBlock Text="Порты" FontSize="15" FontWeight="SemiBold" />
+                                    <TextBlock Text="Изменения вступят в силу после перезапуска приложения. По умолчанию: UDP 47820, TCP 47821, сервер телефона 47830."
+                                               FontSize="12.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                               Margin="0,4,0,0" />
+                                    <Border Background="{StaticResource QuietSurfaceBrush}" CornerRadius="14" Padding="13,11"
+                                            Margin="0,10,0,0">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Margin="0,0,8,0">
+                                                    <TextBlock Text="Поиск (UDP)" FontSize="12"
+                                                               Foreground="{StaticResource MutedBrush}" />
+                                                    <TextBox x:Name="UdpPortBox" Style="{StaticResource InputTextBox}"
+                                                             Margin="0,5,0,0" FontSize="12.5" MaxLength="5"
+                                                             AutomationProperties.Name="Порт поиска UDP" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                                    <TextBlock Text="Передача (TCP)" FontSize="12"
+                                                               Foreground="{StaticResource MutedBrush}" />
+                                                    <TextBox x:Name="TcpPortBox" Style="{StaticResource InputTextBox}"
+                                                             Margin="0,5,0,0" FontSize="12.5" MaxLength="5"
+                                                             AutomationProperties.Name="Порт передачи TCP" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="2">
+                                                    <TextBlock Text="Сервер телефона" FontSize="12"
+                                                               Foreground="{StaticResource MutedBrush}" />
+                                                    <TextBox x:Name="PhonePortBox" Style="{StaticResource InputTextBox}"
+                                                             Margin="0,5,0,0" FontSize="12.5" MaxLength="5"
+                                                             AutomationProperties.Name="Порт сервера телефона" />
+                                                </StackPanel>
+                                            </Grid>
+                                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                                <Button Style="{StaticResource GhostButton}" Content="Сохранить порты"
+                                                        Click="PortsSave_Click" Padding="10,6" FontSize="12.5" />
+                                                <Button x:Name="PortsRestartButton" Style="{StaticResource PrimaryButton}"
+                                                        Content="Перезапустить" Click="PortsRestart_Click"
+                                                        Padding="10,6" FontSize="12.5" Margin="8,0,0,0"
+                                                        Visibility="Collapsed" />
+                                            </StackPanel>
+                                            <TextBlock x:Name="PortsStatusText" FontSize="12"
+                                                       Foreground="{StaticResource MutedBrush}"
+                                                       Margin="2,6,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Expander>
                         </StackPanel>
                     </Expander>
 
                     <Border Background="{StaticResource AccentSoftBrush}" CornerRadius="15" Padding="14,12"
-                            Margin="0,10,0,4">
+                            Margin="0,14,0,4">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />

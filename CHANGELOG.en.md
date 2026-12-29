@@ -4,6 +4,54 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.7] — 2026-12-29
+
+A major interface and logic update for Windows and Android: a lighter interface, downloadable modules, and new transfer features.
+
+> **Alpha:** the **Ryadom.Cast** app for Yandex TV and the **Cast to TV** module are in alpha. Instability, incompatibility with some set-top boxes, and behavior changes before a stable release are possible.
+
+### Added
+
+- **New main screen** on Windows and Android: compact header with the name, Settings and History; a device list with type, name, online status, trust lock, clipboard badge, and in-row transfer progress. The empty state reads “Devices will appear here”.
+- **Lighter interface:** less visual clutter, fewer unnecessary blocks, and more focus on the device list and device actions. Both the Windows and Android interfaces are more compact and calmer.
+- **Smooth notifications:** Windows notices fade and slide in and out; on Android, system toasts are replaced by a shared animated bottom overlay used on the main screen, Settings, History, and the onboarding wizard. Enabling and disabling features and modules now produces consistent notifications.
+- **Bottom transfer status bar:** while files are sent or received, a rounded bar slides up from the bottom with direction, device, file count, and progress. It remains visible while moving between screens on Windows and Android and slides away when the transfer ends.
+- **Online devices only:** devices that are currently unavailable are hidden from the main list in Windows and Android and from the TV selector. Trusted devices remain available for management in Settings.
+- **“Retro Wave” notification sounds:** new short cues for a request, sending, and receiving files. The same three sounds are used across the apps.
+- **Device actions** via right-click (Windows) and long-press (Android): Send files, Get clipboard (only when clipboard sync is enabled and text is available), Add/Remove trusted, Details (type, IP, version, last contact, status), and Send to all trusted devices when Broadcast is enabled. On Android the actions open in a bottom sheet.
+- **Transfer history** as a separate screen: recent sent and received files, statuses, Repeat for outgoing transfers, and Open folder/files for incoming ones. Completed transfers are persisted in `config.json` (up to 100 entries).
+- **Four-step first-run wizard**: welcome, name/receive folder/network visibility, optional features (all off), done.
+- **Clipboard sync** (off by default). Text is sent only on a signed “Get clipboard” request, is not broadcast in discovery, and is never written to disk. Discovery only carries an “available” flag. On Android 10+ clipboard reading works while the app is in the foreground.
+- **Broadcast** (off by default): sends selected files to all trusted devices currently online and reports delivered/skipped devices.
+- **SMB network folder** on Windows: publishes `Ryadom` in `C:\Users\Public\Documents\Ryadom` as `\\<computer>\Ryadom` through the built-in Windows SMB server. Enabling/disabling requires administrator rights (UAC). SMB is unavailable on Android and its switch is disabled.
+- **Cast to TV (alpha)** — a separate **Ryadom.Cast** app (YaOS / Android TV APK) receives the screen and video from a Windows computer or Android phone. On Windows the feature is installed as a downloadable module `Ryadom-Cast.zip`; on Android it is built in and off by default. Screen frames are sent over LAN TCP as JPEG, system sound as PCM16; video is served over a local HTTP server with Range support and sound. Windows capture is up to 1920×1080 (JPEG 72), Android up to 1280 px on the long side; WASAPI loopback, AudioPlaybackCapture on Android 11+, and PCM16 playback on the TV were added. Older TVs receive video only. The APK contains the `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64` ABIs.
+- **SMB folder choice and selective broadcast**: when SMB is enabled you can keep the default folder or choose another one; when broadcast is enabled, devices get checkboxes and a drop zone for sending files to selected devices.
+- **Modules and features** in the Windows main window: the **Modules ▾** drop-down lets you download and enable/disable the Cast to TV and SMB network folder modules, and toggle built-in features (clipboard sync, broadcast, receive from phone, network visibility).
+- **SMB network folder** moved to a separate downloadable module `Ryadom-Smb.zip` (`Ryadom.Smb.dll`); the main build keeps only the folder picker UI and module loading.
+- **Network visibility** — new “Allow others to find me” setting (on by default). When off, the device stops announcing itself and replying to discovery but continues to see other devices.
+- **Discovery:** new fields — device type `laptop`, app version, and clipboard availability. Older clients ignore unknown fields.
+
+### Changed
+
+- **Versions in the 1.7 release:** Windows — **1.7**; Android — **1.7.2** (versionCode 10705); **Ryadom.Cast** — **1.7.2** (versionCode 10702). The Android and TV apps use their own version numbering.
+- Windows Settings reorganized: General, Security (key fingerprint and trusted devices), collapsible Advanced features, Updates, and More settings (language, phone upload, tray, beta versions, update interval, ports).
+- Transfer progress is no longer a separate block on the main screen: active progress appears in the device row and completed transfers in History.
+- The What's new? button moved to the Updates section of Windows Settings.
+- Windows checkboxes: the check mark is now centered. The broadcast drop zone appears immediately after enabling broadcast in Settings, without waiting for a second device.
+- The SMB switch was removed from the first-run wizard and Settings; module installation remains in Settings, while SMB is enabled and disabled from the **Modules ▾** panel in the main window.
+
+### Fixed
+
+- **Android showed only the first frame of a cast.** The ImageReader listener is now retained by the service, the sending flag is reset on time, and image cleanup is protected from exceptions. The frame stream no longer stops after the first slide.
+- **Casting stability:** JPEG/PCM typed frames are negotiated, HTTP video and socket buffers were increased, and older TVs without sound support are handled gracefully.
+
+### Limitations
+
+- The SMB network folder is Windows-only; it requires administrator rights and the Server service.
+- Android clipboard sync works only while the app is active (Android 10+ restriction); availability is not maintained in the background.
+- **Ryadom.Cast** for Yandex TV and the **Cast to TV** module are alpha releases; failures on some set-top boxes and firmware limitations are possible. On Android, apps that disallow playback capture and DRM-protected content may be silent.
+- Local-network traffic is still unencrypted; enable advanced features only on trusted networks.
+
 ## [1.6] — 2026-12-26
 
 The first main stable release under the new scheme. `1.x` versions are main stable releases; `1.x.x` versions are beta releases published as pre-release on GitHub.

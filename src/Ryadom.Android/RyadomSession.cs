@@ -18,6 +18,8 @@ namespace Ryadom.Android;
 /// </summary>
 public sealed class RyadomSession : IDisposable
 {
+    public const string AppVersion = "1.7.2";
+
     private static RyadomSession? _instance;
     public static RyadomSession Instance => _instance ??= new RyadomSession(Application.Context);
     public static RyadomSession? Existing => _instance;
@@ -88,7 +90,7 @@ public sealed class RyadomSession : IDisposable
         EnsureInitialConfig();
 
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        _updateService = new UpdateService(_http, new Version(1, 5, 5));
+        _updateService = new UpdateService(_http, new Version(1, 7, 2));
         _soundPool = BuildSoundPool();
         _sounds[SoundCue.Request] = _soundPool.Load(_context, Resource.Raw.request, 1);
         _sounds[SoundCue.Sent] = _soundPool.Load(_context, Resource.Raw.sent, 1);
@@ -108,7 +110,9 @@ public sealed class RyadomSession : IDisposable
         Coordinator = new TransferCoordinator(_store, new CoordinatorOptions
         {
             ExtraDiscoveryTargets = extraTargets,
-            EnableSubnetProbes = true
+            EnableSubnetProbes = true,
+            AppVersion = AppVersion,
+            DeviceType = DeviceKinds.Phone
         });
         Coordinator.PeersChanged += peers => PeersChanged?.Invoke(peers);
         Coordinator.TransfersChanged += OnTransferChanged;

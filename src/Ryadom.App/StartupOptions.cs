@@ -50,11 +50,13 @@ internal sealed class StartupOptions
         return options;
     }
 
-    public CoordinatorOptions ToCoordinatorOptions() => new()
+    public CoordinatorOptions ToCoordinatorOptions(string appVersion = "", string deviceType = "") => new()
     {
         TcpPortOverride = TcpPort,
         UdpPortOverride = UdpPort,
-        ExtraDiscoveryTargets = ExtraPeers.ToArray()
+        ExtraDiscoveryTargets = ExtraPeers.ToArray(),
+        AppVersion = appVersion,
+        DeviceType = deviceType
     };
 
     private static int ParsePort(string? text, string arg)

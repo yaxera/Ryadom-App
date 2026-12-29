@@ -9,7 +9,9 @@ namespace Ryadom.Core;
 
 public sealed class AppConfig
 {
-    public int Version { get; set; } = 1;
+    public const int CurrentVersion = 2;
+
+    public int Version { get; set; } = CurrentVersion;
     public string DeviceId { get; set; } = "";
     public string PrivateKey { get; set; } = "";
     public string DisplayName { get; set; } = "";
@@ -26,17 +28,32 @@ public sealed class AppConfig
     public AppLanguage Language { get; set; } = AppLanguage.English;
     public bool LanguageChosen { get; set; }
     public string LastSeenVersion { get; set; } = "";
+    public bool ClipboardSyncEnabled { get; set; }
+    public bool BroadcastEnabled { get; set; }
+    /// <summary>Android sender: show the "Cast to TV" feature. Off by default.</summary>
+    public bool TvCastEnabled { get; set; }
+    /// <summary>Windows: the downloaded cast module is enabled and its button is shown.</summary>
+    public bool CastModuleEnabled { get; set; } = true;
+    public bool SmbEnabled { get; set; }
+    public string SmbFolder { get; set; } = "";
+    public bool AllowDiscovery { get; set; } = true;
+    public bool OnboardingCompleted { get; set; }
+    public List<TransferHistoryEntry> TransferHistory { get; set; } = new();
 }
 
 public sealed class CoordinatorOptions
 {
     public int? TcpPortOverride { get; init; }
     public int? UdpPortOverride { get; init; }
+    /// <summary>TCP port of the cast receiver hosted by this device (TV), 0 if none.</summary>
+    public int CastPort { get; init; }
     public IReadOnlyList<IPEndPoint> ExtraDiscoveryTargets { get; init; } = Array.Empty<IPEndPoint>();
     public bool EnableSubnetProbes { get; init; }
     public TimeSpan AnnounceInterval { get; init; } = TimeSpan.FromSeconds(2);
     public TimeSpan PeerTimeout { get; init; } = TimeSpan.FromSeconds(8);
     public TimeSpan ConsentTimeout { get; init; } = TimeSpan.FromMinutes(2);
+    public string AppVersion { get; init; } = "";
+    public string DeviceType { get; init; } = "";
 }
 
 public sealed class ConfigStore
@@ -61,6 +78,7 @@ public sealed class ConfigStore
     public AppConfig LoadOrCreate()
     {
         Directory.CreateDirectory(ConfigDirectory);
+        var hadConfig = File.Exists(ConfigPath);
         AppConfig? config = null;
 
         if (File.Exists(ConfigPath))
@@ -77,6 +95,19 @@ public sealed class ConfigStore
 
         config ??= new AppConfig();
         var changed = false;
+
+        if (config.Version < AppConfig.CurrentVersion)
+        {
+            // Existing profiles were already configured by the user; only brand-new
+            // profiles should see the first-run wizard.
+            if (hadConfig)
+            {
+                config.OnboardingCompleted = true;
+            }
+
+            config.Version = AppConfig.CurrentVersion;
+            changed = true;
+        }
 
         if (!IdentityCrypto.IsValidIdentity(config.DeviceId, config.PrivateKey))
         {
@@ -141,6 +172,20 @@ public sealed class ConfigStore
             .GroupBy(d => d.DeviceId, StringComparer.OrdinalIgnoreCase)
             .Select(g => g.First())
             .ToList();
+
+        config.TransferHistory ??= new List<TransferHistoryEntry>();
+        config.TransferHistory = config.TransferHistory
+            .Where(h => !string.IsNullOrWhiteSpace(h.Id))
+            .GroupBy(h => h.Id, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.OrderByDescending(h => h.UpdatedAtUtc).First())
+            .OrderByDescending(h => h.UpdatedAtUtc)
+            .Take(100)
+            .ToList();
+        foreach (var entry in config.TransferHistory)
+        {
+            entry.Files ??= new List<TransferFile>();
+            entry.LocalFilePaths ??= new List<string>();
+        }
 
         if (!Enum.IsDefined(typeof(UpdateInstallMode), config.UpdateMode))
         {

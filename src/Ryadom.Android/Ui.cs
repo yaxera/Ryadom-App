@@ -5,6 +5,7 @@ using Android.Graphics.Drawables;
 using Android.Util;
 using Android.Views;
 using Android.Widget;
+using Ryadom.Core;
 using Path = System.IO.Path;
 
 namespace Ryadom.Android;
@@ -43,6 +44,16 @@ internal static class Ui
             drawable.SetStroke(Math.Max(1, Dp(context, strokeDp)), stroke.Value);
         }
 
+        return drawable;
+    }
+
+    public static GradientDrawable Sheet(Context context, Color fill, float radiusDp)
+    {
+        var drawable = new GradientDrawable();
+        drawable.SetShape(ShapeType.Rectangle);
+        drawable.SetColor(fill);
+        var r = (float)Dp(context, radiusDp);
+        drawable.SetCornerRadii(new[] { r, r, r, r, 0, 0, 0, 0 });
         return drawable;
     }
 
@@ -190,6 +201,66 @@ internal static class Ui
     }
 
     public static string FormatFiles(int count) => $"{count} {FilesWord(count)}";
+
+    public static string DevicesWord(int count)
+    {
+        var mod10 = count % 10;
+        var mod100 = count % 100;
+        if (mod10 == 1 && mod100 != 11)
+        {
+            return "устройство";
+        }
+
+        if (mod10 is >= 2 and <= 4 && mod100 is < 12 or > 14)
+        {
+            return "устройства";
+        }
+
+        return "устройств";
+    }
+
+    public static string FormatDevices(int count) => $"{count} {DevicesWord(count)}";
+
+    public static string DeviceTypeLabel(string? deviceType)
+    {
+        var normalized = DeviceKinds.Normalize(deviceType);
+        return normalized switch
+        {
+            DeviceKinds.Phone => "Телефон",
+            DeviceKinds.Laptop => "Ноутбук",
+            DeviceKinds.Tv => "Телевизор",
+            _ => "Компьютер"
+        };
+    }
+
+    public static string DeviceEmoji(string? deviceType)
+    {
+        var normalized = DeviceKinds.Normalize(deviceType);
+        return normalized switch
+        {
+            DeviceKinds.Phone => "📱",
+            DeviceKinds.Laptop => "💻",
+            DeviceKinds.Tv => "📺",
+            _ => "🖥"
+        };
+    }
+
+    public static string HistoryTime(DateTimeOffset utc)
+    {
+        var local = utc.ToLocalTime();
+        var today = DateTimeOffset.Now.Date;
+        if (local.Date == today)
+        {
+            return "сегодня, " + local.ToString("HH:mm", CultureInfo.GetCultureInfo("ru-RU"));
+        }
+
+        if (local.Date == today.AddDays(-1))
+        {
+            return "вчера, " + local.ToString("HH:mm", CultureInfo.GetCultureInfo("ru-RU"));
+        }
+
+        return local.ToString("dd.MM.yyyy, HH:mm", CultureInfo.GetCultureInfo("ru-RU"));
+    }
 
     public static string Time(DateTimeOffset utc) => utc.ToLocalTime().ToString("HH:mm", CultureInfo.GetCultureInfo("ru-RU"));
 

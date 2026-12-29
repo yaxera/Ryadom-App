@@ -29,6 +29,11 @@ internal static class UiText
             ? Math.Abs(count) == 1 ? "file" : "files"
             : Plural(count, "файл", "файла", "файлов");
 
+    public static string Devices(int count) =>
+        Loc.IsEnglish
+            ? Math.Abs(count) == 1 ? "device" : "devices"
+            : Plural(count, "устройство", "устройства", "устройств");
+
     public static string FormatSize(long bytes)
     {
         if (bytes < 1024)
@@ -73,6 +78,23 @@ internal static class UiText
 
     public static string ShortTime(DateTimeOffset utc) =>
         utc.ToLocalTime().ToString("HH:mm", Ru);
+
+    public static string LastContact(DateTimeOffset utc)
+    {
+        var local = utc.ToLocalTime();
+        var today = DateTimeOffset.Now.Date;
+        if (local.Date == today)
+        {
+            return Loc.IsEnglish ? $"today, {local:HH:mm}" : $"сегодня, {local:HH:mm}";
+        }
+
+        if (local.Date == today.AddDays(-1))
+        {
+            return Loc.IsEnglish ? $"yesterday, {local:HH:mm}" : $"вчера, {local:HH:mm}";
+        }
+
+        return local.ToString("dd.MM.yyyy, HH:mm", Ru);
+    }
 }
 
 internal static class UiPalette

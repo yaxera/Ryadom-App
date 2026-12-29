@@ -84,4 +84,19 @@ internal sealed class HelloFrame
     public string PublicKey { get; set; } = "";
     public int TcpPort { get; set; }
     public string DeviceType { get; set; } = "desktop";
+    public string AppVersion { get; set; } = "";
+    public bool ClipboardAvailable { get; set; }
+    public int CastPort { get; set; }
+}
+
+internal sealed class ClipboardRequestFrame
+{
+    public string Type { get; set; } = "clipboard-get";
+    public string App { get; set; } = "ryadom";
+    public int Protocol { get; set; } = Wire.Version;
+    public string RequestId { get; set; } = "";
+    public string RequesterId { get; set; } = "";
+    public string RequesterName { get; set; } = "";
+    public string RequesterPublicKey { get; set; } = "";
+    public string Signature { get; set; } = "";
 }

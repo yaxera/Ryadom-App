@@ -15,6 +15,9 @@ public sealed class DiscoveryService : IDisposable
         public int TcpPort { get; set; }
         public string PublicKey { get; set; } = "";
         public string DeviceType { get; set; } = "desktop";
+        public string AppVersion { get; set; } = "";
+        public bool ClipboardAvailable { get; set; }
+        public int CastPort { get; set; }
         public DateTimeOffset LastSeenUtc { get; set; }
         public bool IsOnline { get; set; }
     }
@@ -36,6 +39,11 @@ public sealed class DiscoveryService : IDisposable
     private string _selfName;
     private string _selfPublicKey;
     private int _selfTcpPort;
+    private string _selfDeviceType;
+    private string _selfAppVersion;
+    private bool _selfClipboardAvailable;
+    private int _selfCastPort;
+    private bool _selfDiscoverable;
     private bool _disposed;
     private bool _started;
     private int _announceCount;
@@ -54,12 +62,22 @@ public sealed class DiscoveryService : IDisposable
         IReadOnlyList<IPEndPoint>? extraTargets = null,
         TimeSpan? announceInterval = null,
         TimeSpan? peerTimeout = null,
-        bool enableSubnetProbes = false)
+        bool enableSubnetProbes = false,
+        string? appVersion = null,
+        string? deviceType = null,
+        bool clipboardAvailable = false,
+        bool discoverable = true,
+        int castPort = 0)
     {
         _selfId = selfId;
         _selfName = selfName;
         _selfPublicKey = selfPublicKey;
         _selfTcpPort = selfTcpPort;
+        _selfDeviceType = DeviceKinds.Normalize(deviceType ?? DeviceKinds.Current());
+        _selfAppVersion = appVersion ?? "";
+        _selfClipboardAvailable = clipboardAvailable;
+        _selfCastPort = castPort is > 0 and <= 65535 ? castPort : 0;
+        _selfDiscoverable = discoverable;
         _udpPort = udpPort;
         _extraTargets = extraTargets ?? Array.Empty<IPEndPoint>();
         _enableSubnetProbes = enableSubnetProbes;
@@ -99,13 +117,68 @@ public sealed class DiscoveryService : IDisposable
 
     public void UpdateSelf(string name, int tcpPort)
     {
+        UpdateSelfState(name, tcpPort, null, null, null, null);
+    }
+
+    public void UpdateSelfState(
+        string? name = null,
+        int? tcpPort = null,
+        string? deviceType = null,
+        string? appVersion = null,
+        bool? clipboardAvailable = null,
+        bool? discoverable = null,
+        int? castPort = null)
+    {
+        var announce = false;
         lock (_gate)
         {
-            _selfName = name;
-            _selfTcpPort = tcpPort;
+            if (name is not null)
+            {
+                _selfName = name;
+                announce = true;
+            }
+
+            if (tcpPort is > 0)
+            {
+                _selfTcpPort = tcpPort.Value;
+                announce = true;
+            }
+
+            if (deviceType is not null)
+            {
+                var normalized = DeviceKinds.Normalize(deviceType);
+                if (_selfDeviceType != normalized)
+                {
+                    _selfDeviceType = normalized;
+                    announce = true;
+                }
+            }
+
+            if (appVersion is not null)
+            {
+                _selfAppVersion = appVersion;
+            }
+
+            if (clipboardAvailable is bool clipboard && _selfClipboardAvailable != clipboard)
+            {
+                _selfClipboardAvailable = clipboard;
+                announce = true;
+            }
+
+            if (castPort is int port && port != _selfCastPort)
+            {
+                _selfCastPort = port is > 0 and <= 65535 ? port : 0;
+                announce = true;
+            }
+
+            if (discoverable is bool isDiscoverable && _selfDiscoverable != isDiscoverable)
+            {
+                _selfDiscoverable = isDiscoverable;
+                announce = true;
+            }
         }
 
-        if (_started && !_disposed)
+        if (announce && _started && !_disposed)
         {
             _ = AnnounceNowAsync();
         }
@@ -155,7 +228,10 @@ public sealed class DiscoveryService : IDisposable
         state.IsOnline,
         state.LastSeenUtc,
         state.PublicKey,
-        state.DeviceType);
+        state.DeviceType,
+        state.AppVersion,
+        state.ClipboardAvailable,
+        state.CastPort);
 
     private async Task AnnounceLoopAsync(CancellationToken token)
     {
@@ -200,12 +276,33 @@ public sealed class DiscoveryService : IDisposable
         string name;
         string publicKey;
         int tcpPort;
+        string deviceType;
+        string appVersion;
+        bool clipboardAvailable;
+        int castPort;
+        bool discoverable;
         lock (_gate)
         {
             id = _selfId;
             name = _selfName;
             publicKey = _selfPublicKey;
             tcpPort = _selfTcpPort;
+            deviceType = _selfDeviceType;
+            appVersion = _selfAppVersion;
+            clipboardAvailable = _selfClipboardAvailable;
+            castPort = _selfCastPort;
+            discoverable = _selfDiscoverable;
+        }
+
+        if (!discoverable)
+        {
+            // Stay visible to ourselves, but do not reveal this device to peers.
+            if (_enableSubnetProbes && ShouldRunTcpFallback(forceSubnetProbes))
+            {
+                _ = Task.Run(ScanSubnetTcpAsync);
+            }
+
+            return;
         }
 
         var hello = new HelloFrame
@@ -215,7 +312,10 @@ public sealed class DiscoveryService : IDisposable
             Name = name,
             PublicKey = publicKey,
             TcpPort = tcpPort,
-            DeviceType = OperatingSystem.IsAndroid() ? "phone" : "desktop"
+            DeviceType = deviceType,
+            AppVersion = appVersion,
+            ClipboardAvailable = clipboardAvailable,
+            CastPort = castPort
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(hello, Wire.Json);
 
@@ -486,6 +586,15 @@ public sealed class DiscoveryService : IDisposable
             var name = Wire.OptionalString(root, "name");
             var publicKey = Wire.OptionalString(root, "publicKey");
             var deviceType = Wire.OptionalString(root, "deviceType") ?? "desktop";
+            var appVersion = Wire.OptionalString(root, "appVersion") ?? "";
+            var clipboardAvailable = root.TryGetProperty("clipboardAvailable", out var clipboardElement) &&
+                                     clipboardElement.ValueKind is JsonValueKind.True or JsonValueKind.False &&
+                                     clipboardElement.GetBoolean();
+            var castPort = root.TryGetProperty("castPort", out var castPortElement) &&
+                           castPortElement.TryGetInt32(out var parsedCastPort) &&
+                           parsedCastPort is > 0 and <= 65535
+                ? parsedCastPort
+                : 0;
             if (id is null || name is null || publicKey is null ||
                 !root.TryGetProperty("tcpPort", out var portElement) ||
                 !portElement.TryGetInt32(out var tcpPort) ||
@@ -494,7 +603,8 @@ public sealed class DiscoveryService : IDisposable
                 return;
             }
 
-            UpsertDiscoveredPeer(id, name, publicKey, tcpPort, address.ToString(), deviceType);
+            UpsertDiscoveredPeer(id, name, publicKey, tcpPort, address.ToString(), deviceType, appVersion,
+                clipboardAvailable, castPort);
         }
         catch
         {
@@ -508,7 +618,10 @@ public sealed class DiscoveryService : IDisposable
         string publicKey,
         int tcpPort,
         string ipAddress,
-        string deviceType)
+        string deviceType,
+        string appVersion = "",
+        bool clipboardAvailable = false,
+        int castPort = 0)
     {
         if (id.Length != 64 || string.IsNullOrWhiteSpace(publicKey) || publicKey.Length > 4096)
         {
@@ -547,9 +660,8 @@ public sealed class DiscoveryService : IDisposable
             cleanName = "Компьютер";
         }
 
-        var normalizedType = string.Equals(deviceType, "phone", StringComparison.OrdinalIgnoreCase)
-            ? "phone"
-            : "desktop";
+        var normalizedType = DeviceKinds.Normalize(deviceType);
+        var cleanAppVersion = appVersion.Length > 40 ? appVersion[..40] : appVersion;
         var normalizedId = id.ToLowerInvariant();
         var changed = false;
         var now = DateTimeOffset.UtcNow;
@@ -567,7 +679,10 @@ public sealed class DiscoveryService : IDisposable
                 peer.IpAddress != ipAddress ||
                 peer.TcpPort != tcpPort ||
                 peer.PublicKey != publicKey ||
-                peer.DeviceType != normalizedType)
+                peer.DeviceType != normalizedType ||
+                peer.AppVersion != cleanAppVersion ||
+                peer.ClipboardAvailable != clipboardAvailable ||
+                peer.CastPort != castPort)
             {
                 changed = true;
             }
@@ -577,6 +692,9 @@ public sealed class DiscoveryService : IDisposable
             peer.TcpPort = tcpPort;
             peer.PublicKey = publicKey;
             peer.DeviceType = normalizedType;
+            peer.AppVersion = cleanAppVersion;
+            peer.ClipboardAvailable = clipboardAvailable;
+            peer.CastPort = castPort;
             peer.LastSeenUtc = now;
             peer.IsOnline = true;
         }
@@ -598,12 +716,27 @@ public sealed class DiscoveryService : IDisposable
         string name;
         string publicKey;
         int tcpPort;
+        string deviceType;
+        string appVersion;
+        bool clipboardAvailable;
+        int castPort;
+        bool discoverable;
         lock (_gate)
         {
             id = _selfId;
             name = _selfName;
             publicKey = _selfPublicKey;
             tcpPort = _selfTcpPort;
+            deviceType = _selfDeviceType;
+            appVersion = _selfAppVersion;
+            clipboardAvailable = _selfClipboardAvailable;
+            castPort = _selfCastPort;
+            discoverable = _selfDiscoverable;
+        }
+
+        if (!discoverable)
+        {
+            return;
         }
 
         var hello = new HelloFrame
@@ -613,7 +746,10 @@ public sealed class DiscoveryService : IDisposable
             Name = name,
             PublicKey = publicKey,
             TcpPort = tcpPort,
-            DeviceType = OperatingSystem.IsAndroid() ? "phone" : "desktop"
+            DeviceType = deviceType,
+            AppVersion = appVersion,
+            ClipboardAvailable = clipboardAvailable,
+            CastPort = castPort
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(hello, Wire.Json);
 
@@ -861,13 +997,21 @@ public sealed class DiscoveryService : IDisposable
                 name = "Компьютер";
             }
 
-            var deviceType = string.Equals(hello.DeviceType, "phone", StringComparison.OrdinalIgnoreCase)
-                ? "phone"
-                : "desktop";
+            var deviceType = DeviceKinds.Normalize(hello.DeviceType);
+            var appVersion = hello.AppVersion ?? "";
+            if (appVersion.Length > 40)
+            {
+                appVersion = appVersion[..40];
+            }
+
+            var clipboardAvailable = hello.ClipboardAvailable;
+            var castPort = hello.CastPort is > 0 and <= 65535 ? hello.CastPort : 0;
             var changed = false;
             var now = DateTimeOffset.UtcNow;
+            bool selfDiscoverable;
             lock (_gate)
             {
+                selfDiscoverable = _selfDiscoverable;
                 if (!_peers.TryGetValue(hello.Id, out var peer))
                 {
                     peer = new PeerState { Id = hello.Id.ToLowerInvariant() };
@@ -880,7 +1024,10 @@ public sealed class DiscoveryService : IDisposable
                     peer.IpAddress != remote.Address.ToString() ||
                     peer.TcpPort != hello.TcpPort ||
                     peer.PublicKey != hello.PublicKey ||
-                    peer.DeviceType != deviceType)
+                    peer.DeviceType != deviceType ||
+                    peer.AppVersion != appVersion ||
+                    peer.ClipboardAvailable != clipboardAvailable ||
+                    peer.CastPort != castPort)
                 {
                     changed = true;
                 }
@@ -890,6 +1037,9 @@ public sealed class DiscoveryService : IDisposable
                 peer.TcpPort = hello.TcpPort;
                 peer.PublicKey = hello.PublicKey;
                 peer.DeviceType = deviceType;
+                peer.AppVersion = appVersion;
+                peer.ClipboardAvailable = clipboardAvailable;
+                peer.CastPort = castPort;
                 peer.LastSeenUtc = now;
                 peer.IsOnline = true;
 
@@ -909,7 +1059,7 @@ public sealed class DiscoveryService : IDisposable
                 RaisePeersChanged();
             }
 
-            if (hello.Kind == "hello")
+            if (hello.Kind == "hello" && selfDiscoverable)
             {
                 await SendReplyAsync(remote).ConfigureAwait(false);
             }

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <OutputType>Library</OutputType>
+    <RootNamespace>Ryadom.Smb</RootNamespace>
+    <AssemblyName>Ryadom.Smb</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <Version>1.0</Version>
+    <Product>Рядом — сетевая папка SMB</Product>
+  </PropertyGroup>
+</Project>

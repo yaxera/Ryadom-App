@@ -11,6 +11,8 @@ public sealed class TransferCoordinator : IDisposable
 {
     private const string TempFolderName = ".ryadom-temp";
     private const int ChunkSize = 128 * 1024;
+    private const int MaxHistoryEntries = 100;
+    public const int MaxClipboardTextChars = 200_000;
 
     private sealed class TransferState
     {
@@ -69,6 +71,9 @@ public sealed class TransferCoordinator : IDisposable
     private int _tcpPort;
     private int _udpPort;
     private string _localIpAddress = "";
+    private string? _localClipboardText;
+    private readonly string _deviceType;
+    private readonly int _castPort;
     private bool _started;
     private bool _disposed;
 
@@ -76,6 +81,7 @@ public sealed class TransferCoordinator : IDisposable
     public event Action<TransferSnapshot>? TransfersChanged;
     public event Action<OfferRequest>? OfferReceived;
     public event Action? ConfigChanged;
+    public event Action? HistoryChanged;
 
     public TransferCoordinator(ConfigStore store, CoordinatorOptions? options = null)
     {
@@ -85,6 +91,10 @@ public sealed class TransferCoordinator : IDisposable
         _tcpPort = _options.TcpPortOverride ?? _config.TcpPort;
         _udpPort = _options.UdpPortOverride ?? _config.UdpPort;
         _publicKeyBase64 = IdentityCrypto.GetPublicKeyBase64(_config.PrivateKey);
+        _deviceType = DeviceKinds.Normalize(string.IsNullOrWhiteSpace(_options.DeviceType)
+            ? DeviceKinds.Current()
+            : _options.DeviceType);
+        _castPort = _options.CastPort is > 0 and <= 65535 ? _options.CastPort : 0;
     }
 
     public string DeviceId => _config.DeviceId;
@@ -103,6 +113,30 @@ public sealed class TransferCoordinator : IDisposable
     public int UpdateCheckIntervalMinutes { get { lock (_sync) { return _config.UpdateCheckIntervalMinutes; } } }
     public bool IncludeBetaUpdates { get { lock (_sync) { return _config.IncludeBetaUpdates; } } }
     public string LocalIpAddress => _localIpAddress;
+    public string AppVersion => _options.AppVersion;
+    public string DeviceType => _deviceType;
+    public int CastPort => _castPort;
+    public bool ClipboardSyncEnabled { get { lock (_sync) { return _config.ClipboardSyncEnabled; } } }
+    public bool BroadcastEnabled { get { lock (_sync) { return _config.BroadcastEnabled; } } }
+    public bool TvCastEnabled { get { lock (_sync) { return _config.TvCastEnabled; } } }
+    public bool CastModuleEnabled { get { lock (_sync) { return _config.CastModuleEnabled; } } }
+    public bool SmbEnabled { get { lock (_sync) { return _config.SmbEnabled; } } }
+    public string SmbFolder { get { lock (_sync) { return _config.SmbFolder; } } }
+    public bool AllowDiscovery { get { lock (_sync) { return _config.AllowDiscovery; } } }
+    public bool OnboardingCompleted { get { lock (_sync) { return _config.OnboardingCompleted; } } }
+    public IReadOnlyList<TransferHistoryEntry> TransferHistory
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _config.TransferHistory
+                    .OrderByDescending(e => e.UpdatedAtUtc)
+                    .Select(CloneHistoryEntry)
+                    .ToList();
+            }
+        }
+    }
 
     public void Start()
     {
@@ -151,7 +185,12 @@ public sealed class TransferCoordinator : IDisposable
                 _options.ExtraDiscoveryTargets,
                 _options.AnnounceInterval,
                 _options.PeerTimeout,
-                _options.EnableSubnetProbes);
+                _options.EnableSubnetProbes,
+                _options.AppVersion,
+                _deviceType,
+                clipboardAvailable: _config.ClipboardSyncEnabled && !string.IsNullOrEmpty(_localClipboardText),
+                discoverable: _config.AllowDiscovery,
+                castPort: _castPort);
             discovery.PeersChanged += OnDiscoveryPeersChanged;
             _discovery = discovery;
 
@@ -227,7 +266,143 @@ public sealed class TransferCoordinator : IDisposable
         }
     }
 
+    public string RepeatHistoryEntry(string historyId)
+    {
+        TransferHistoryEntry? entry;
+        lock (_sync)
+        {
+            entry = _config.TransferHistory.FirstOrDefault(
+                h => string.Equals(h.Id, historyId, StringComparison.OrdinalIgnoreCase));
+            if (entry is null)
+            {
+                throw new InvalidOperationException("Передача не найдена в истории.");
+            }
+
+            if (entry.Direction != TransferDirection.Outgoing)
+            {
+                throw new InvalidOperationException("Повторить можно только исходящую передачу.");
+            }
+
+            entry = CloneHistoryEntry(entry);
+        }
+
+        if (entry.LocalFilePaths.Count != entry.Files.Count)
+        {
+            throw new InvalidOperationException("Не удалось восстановить список исходных файлов.");
+        }
+
+        var sources = new List<SendSource>(entry.Files.Count);
+        for (var i = 0; i < entry.Files.Count; i++)
+        {
+            var path = entry.LocalFilePaths[i];
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                throw new FileNotFoundException(
+                    $"Файл «{Path.GetFileName(entry.Files[i].RelativePath)}» больше не найден. Выберите файлы заново.",
+                    path);
+            }
+
+            sources.Add(new SendSource(path, entry.Files[i].RelativePath, entry.Files[i].Size));
+        }
+
+        return BeginSend(entry.PeerId, sources);
+    }
+
     public void AnnounceNow() => _discovery?.AnnounceNow();
+
+    public async Task<string> FetchClipboardAsync(string peerId, CancellationToken token = default)
+    {
+        if (!IsValidDeviceId(peerId))
+        {
+            throw new ArgumentException("Некорректный идентификатор компьютера.", nameof(peerId));
+        }
+
+        if (_discovery is null || !_discovery.TryGetPeer(peerId, out var peer) || peer is null)
+        {
+            throw new InvalidOperationException("Компьютер не найден в сети.");
+        }
+
+        if (!peer.IsOnline)
+        {
+            throw new InvalidOperationException($"{peer.Name} сейчас не в сети.");
+        }
+
+        string requesterId;
+        string requesterName;
+        string privateKey;
+        lock (_sync)
+        {
+            requesterId = _config.DeviceId;
+            requesterName = _config.DisplayName;
+            privateKey = _config.PrivateKey;
+        }
+
+        var requestId = Guid.NewGuid().ToString("N");
+        var payload = IdentityCrypto.BuildClipboardPayload(requestId, requesterId);
+        var request = new ClipboardRequestFrame
+        {
+            RequestId = requestId,
+            RequesterId = requesterId,
+            RequesterName = requesterName,
+            RequesterPublicKey = _publicKeyBase64,
+            Signature = IdentityCrypto.Sign(privateKey, payload)
+        };
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        using var client = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+        try
+        {
+            using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+            connectTimeout.CancelAfter(TimeSpan.FromSeconds(8));
+            try
+            {
+                await client.ConnectAsync(peer.IpAddress, peer.TcpPort, connectTimeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!timeout.IsCancellationRequested)
+            {
+                throw new IOException("Не удалось подключиться к устройству.");
+            }
+            catch (SocketException ex)
+            {
+                throw new IOException("Не удалось подключиться к устройству.", ex);
+            }
+
+            var stream = client.GetStream();
+            await Wire.WriteAsync(stream, request, timeout.Token).ConfigureAwait(false);
+            using var doc = await Wire.ReadAsync(stream, Wire.MaxControlBytes, timeout.Token).ConfigureAwait(false);
+            var root = doc.RootElement;
+            var type = Wire.MessageType(root);
+            if (type == "error")
+            {
+                throw new InvalidOperationException(
+                    Wire.OptionalString(root, "message") ?? "Устройство не смогло отдать буфер обмена.");
+            }
+
+            if (type != "clipboard-text" ||
+                !string.Equals(Wire.OptionalString(root, "requestId"), requestId, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Устройство не поддерживает буфер обмена или прислало неожиданный ответ.");
+            }
+
+            var text = Wire.OptionalString(root, "text");
+            if (string.IsNullOrEmpty(text))
+            {
+                throw new InvalidOperationException("В буфере обмена нет текста.");
+            }
+
+            if (text.Length > MaxClipboardTextChars)
+            {
+                throw new InvalidOperationException("Текст в буфере обмена слишком большой.");
+            }
+
+            return text;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            throw new TimeoutException("Устройство не ответило вовремя.");
+        }
+    }
 
     public void SetUpdateMode(UpdateInstallMode mode)
     {
@@ -500,6 +675,203 @@ public sealed class TransferCoordinator : IDisposable
         RaiseConfigChanged();
     }
 
+    public void SetClipboardSyncEnabled(bool enabled)
+    {
+        bool available;
+        lock (_sync)
+        {
+            if (_config.ClipboardSyncEnabled == enabled)
+            {
+                return;
+            }
+
+            var previous = _config.ClipboardSyncEnabled;
+            _config.ClipboardSyncEnabled = enabled;
+            if (!enabled)
+            {
+                _localClipboardText = null;
+            }
+
+            try
+            {
+                _store.Save(_config);
+            }
+            catch
+            {
+                _config.ClipboardSyncEnabled = previous;
+                throw;
+            }
+
+            available = enabled && !string.IsNullOrEmpty(_localClipboardText);
+        }
+
+        _discovery?.UpdateSelfState(clipboardAvailable: available);
+        RaiseConfigChanged();
+    }
+
+    public void SetBroadcastEnabled(bool enabled)
+    {
+        SetFeatureFlag(
+            config => config.BroadcastEnabled,
+            (config, value) => config.BroadcastEnabled = value,
+            enabled);
+    }
+
+    public void SetTvCastEnabled(bool enabled)
+    {
+        SetFeatureFlag(
+            config => config.TvCastEnabled,
+            (config, value) => config.TvCastEnabled = value,
+            enabled);
+    }
+
+    public void SetCastModuleEnabled(bool enabled)
+    {
+        SetFeatureFlag(
+            config => config.CastModuleEnabled,
+            (config, value) => config.CastModuleEnabled = value,
+            enabled);
+    }
+
+    public void SetSmbEnabled(bool enabled)
+    {
+        SetFeatureFlag(
+            config => config.SmbEnabled,
+            (config, value) => config.SmbEnabled = value,
+            enabled);
+    }
+
+    public void SetSmbFolder(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            throw new ArgumentException("Выберите папку для сетевой папки SMB.", nameof(folder));
+        }
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(folder);
+        }
+        catch (Exception ex)
+        {
+            throw new ArgumentException("Некорректный путь к сетевой папке.", nameof(folder), ex);
+        }
+
+        lock (_sync)
+        {
+            var previous = _config.SmbFolder;
+            _config.SmbFolder = fullPath;
+            try
+            {
+                _store.Save(_config);
+            }
+            catch
+            {
+                _config.SmbFolder = previous;
+                throw;
+            }
+        }
+
+        RaiseConfigChanged();
+    }
+
+    public void SetOnboardingCompleted(bool completed)
+    {
+        SetFeatureFlag(
+            config => config.OnboardingCompleted,
+            (config, value) => config.OnboardingCompleted = value,
+            completed);
+    }
+
+    public void SetAllowDiscovery(bool allowed)
+    {
+        lock (_sync)
+        {
+            if (_config.AllowDiscovery == allowed)
+            {
+                return;
+            }
+
+            var previous = _config.AllowDiscovery;
+            _config.AllowDiscovery = allowed;
+            try
+            {
+                _store.Save(_config);
+            }
+            catch
+            {
+                _config.AllowDiscovery = previous;
+                throw;
+            }
+        }
+
+        _discovery?.UpdateSelfState(discoverable: allowed);
+        if (allowed)
+        {
+            _discovery?.AnnounceNow();
+        }
+
+        RaiseConfigChanged();
+    }
+
+    private void SetFeatureFlag(Func<AppConfig, bool> getter, Action<AppConfig, bool> setter, bool value)
+    {
+        lock (_sync)
+        {
+            var previous = getter(_config);
+            if (previous == value)
+            {
+                return;
+            }
+
+            setter(_config, value);
+            try
+            {
+                _store.Save(_config);
+            }
+            catch
+            {
+                setter(_config, previous);
+                throw;
+            }
+        }
+
+        RaiseConfigChanged();
+    }
+
+    /// <summary>
+    /// Keeps an in-memory copy of the local clipboard while clipboard sync is enabled.
+    /// The text is never written to disk and is never included in discovery broadcasts.
+    /// </summary>
+    public void SetLocalClipboardText(string? text)
+    {
+        bool availabilityChanged;
+        bool available;
+        lock (_sync)
+        {
+            var previousAvailable = _config.ClipboardSyncEnabled && !string.IsNullOrEmpty(_localClipboardText);
+            if (!_config.ClipboardSyncEnabled ||
+                string.IsNullOrEmpty(text) ||
+                text.Length > MaxClipboardTextChars)
+            {
+                _localClipboardText = null;
+            }
+            else
+            {
+                _localClipboardText = text;
+            }
+
+            available = _config.ClipboardSyncEnabled && !string.IsNullOrEmpty(_localClipboardText);
+            availabilityChanged = previousAvailable != available;
+        }
+
+        if (availabilityChanged)
+        {
+            _discovery?.UpdateSelfState(clipboardAvailable: available);
+        }
+    }
+
     public void UpdateDisplayName(string name)
     {
         var cleaned = ConfigStore.SanitizeDisplayName(name, "");
@@ -528,7 +900,7 @@ public sealed class TransferCoordinator : IDisposable
                 throw;
             }
 
-            _discovery?.UpdateSelf(cleaned, _tcpPort);
+            _discovery?.UpdateSelfState(name: cleaned, tcpPort: _tcpPort);
         }
 
         RaiseConfigChanged();
@@ -720,6 +1092,102 @@ public sealed class TransferCoordinator : IDisposable
         });
 
         return id;
+    }
+
+    public BroadcastResult BeginBroadcast(IReadOnlyList<SendSource> sources)
+    {
+        lock (_sync)
+        {
+            if (!_config.BroadcastEnabled)
+            {
+                throw new InvalidOperationException("Рассылка на все устройства выключена в настройках.");
+            }
+        }
+
+        var trustedIds = GetTrustedDevices()
+            .Select(d => d.DeviceId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var targetIds = GetPeers()
+            .Where(p => p.IsOnline && trustedIds.Contains(p.Id))
+            .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(p => p.Id)
+            .ToList();
+        if (targetIds.Count == 0)
+        {
+            throw new InvalidOperationException("Нет доверенных устройств в сети.");
+        }
+
+        return BeginSendToMany(targetIds, sources);
+    }
+
+    /// <summary>
+    /// Sends the same files to an explicitly selected set of devices.
+    /// Devices that are offline or reject the start are returned in SkippedNames.
+    /// </summary>
+    public BroadcastResult BeginSendToMany(IReadOnlyList<string> peerIds, IReadOnlyList<SendSource> sources)
+    {
+        if (peerIds is null || peerIds.Count == 0)
+        {
+            throw new InvalidOperationException("Не выбрано ни одного устройства.");
+        }
+
+        if (sources is null || sources.Count == 0)
+        {
+            throw new ArgumentException("Не выбрано ни одного файла.", nameof(sources));
+        }
+
+        lock (_sync)
+        {
+            if (!_config.BroadcastEnabled)
+            {
+                throw new InvalidOperationException("Рассылка на все устройства выключена в настройках.");
+            }
+        }
+
+        var targets = new List<PeerInfo>();
+        var skipped = new List<string>();
+        foreach (var peerId in peerIds
+                     .Where(id => !string.IsNullOrWhiteSpace(id))
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (_discovery is not null && _discovery.TryGetPeer(peerId, out var peer) && peer is not null)
+            {
+                if (peer.IsOnline)
+                {
+                    targets.Add(peer);
+                }
+                else
+                {
+                    skipped.Add(peer.Name);
+                }
+            }
+        }
+
+        if (targets.Count == 0)
+        {
+            throw new InvalidOperationException("Выбранные устройства не в сети.");
+        }
+
+        var ids = new List<string>();
+        foreach (var peer in targets.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+            try
+            {
+                ids.Add(BeginSend(peer.Id, sources));
+            }
+            catch (Exception ex)
+            {
+                skipped.Add(peer.Name);
+                Debug.WriteLine($"Broadcast to {peer.Name} failed: {ex}");
+            }
+        }
+
+        if (ids.Count == 0)
+        {
+            throw new InvalidOperationException("Не удалось отправить файлы ни одному выбранному устройству.");
+        }
+
+        return new BroadcastResult(ids, skipped);
     }
 
     public void CancelTransfer(string transferId)
@@ -1146,6 +1614,80 @@ public sealed class TransferCoordinator : IDisposable
         }
     }
 
+    private async Task HandleClipboardRequestAsync(NetworkStream stream, JsonElement root, CancellationToken token)
+    {
+        try
+        {
+            var request = root.Deserialize<ClipboardRequestFrame>(Wire.Json);
+            if (request is null ||
+                request.Type != "clipboard-get" ||
+                request.App != "ryadom" ||
+                request.Protocol != Wire.Version ||
+                !Guid.TryParseExact(request.RequestId, "N", out _) ||
+                !IsValidDeviceId(request.RequesterId) ||
+                string.IsNullOrWhiteSpace(request.RequesterPublicKey) ||
+                string.IsNullOrWhiteSpace(request.Signature) ||
+                request.Signature.Length > 4096)
+            {
+                await TrySendAsync(stream, new { type = "error", message = "Некорректный запрос буфера обмена." }, token).ConfigureAwait(false);
+                return;
+            }
+
+            var requesterId = request.RequesterId.ToLowerInvariant();
+            string fingerprint;
+            try
+            {
+                fingerprint = IdentityCrypto.Fingerprint(Convert.FromBase64String(request.RequesterPublicKey));
+            }
+            catch (FormatException)
+            {
+                await TrySendAsync(stream, new { type = "error", message = "Некорректный ключ устройства." }, token).ConfigureAwait(false);
+                return;
+            }
+
+            if (!string.Equals(fingerprint, requesterId, StringComparison.OrdinalIgnoreCase) ||
+                !IdentityCrypto.Verify(
+                    request.RequesterPublicKey,
+                    IdentityCrypto.BuildClipboardPayload(request.RequestId, requesterId),
+                    request.Signature))
+            {
+                await TrySendAsync(stream, new { type = "error", message = "Не удалось подтвердить устройство." }, token).ConfigureAwait(false);
+                return;
+            }
+
+            string? text;
+            bool enabled;
+            lock (_sync)
+            {
+                enabled = _config.ClipboardSyncEnabled;
+                text = enabled ? _localClipboardText : null;
+            }
+
+            if (!enabled)
+            {
+                await TrySendAsync(stream, new { type = "error", message = "Синхронизация буфера обмена выключена на этом устройстве." }, token).ConfigureAwait(false);
+                return;
+            }
+
+            if (string.IsNullOrEmpty(text))
+            {
+                await TrySendAsync(stream, new { type = "error", message = "На этом устройстве сейчас нет текста в буфере обмена." }, token).ConfigureAwait(false);
+                return;
+            }
+
+            await TrySendAsync(stream, new
+            {
+                type = "clipboard-text",
+                requestId = request.RequestId,
+                text
+            }, token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Clipboard request error: {ex}");
+        }
+    }
+
     private async Task HandleIncomingAsync(TcpClient client, CancellationToken lifetime)
     {
         using var stream = client.GetStream();
@@ -1161,6 +1703,17 @@ public sealed class TransferCoordinator : IDisposable
                 var messageType = Wire.MessageType(root);
                 if (messageType == "discover")
                 {
+                    if (!_config.AllowDiscovery)
+                    {
+                        return;
+                    }
+
+                    bool clipboardAvailable;
+                    lock (_sync)
+                    {
+                        clipboardAvailable = _config.ClipboardSyncEnabled && !string.IsNullOrEmpty(_localClipboardText);
+                    }
+
                     await TrySendAsync(stream, new
                     {
                         type = "discover-reply",
@@ -1170,8 +1723,17 @@ public sealed class TransferCoordinator : IDisposable
                         name = _config.DisplayName,
                         publicKey = _publicKeyBase64,
                         tcpPort = _tcpPort,
-                        deviceType = OperatingSystem.IsAndroid() ? "phone" : "desktop"
+                        deviceType = _deviceType,
+                        appVersion = _options.AppVersion,
+                        clipboardAvailable,
+                        castPort = _castPort
                     }, lifetime).ConfigureAwait(false);
+                    return;
+                }
+
+                if (messageType == "clipboard-get")
+                {
+                    await HandleClipboardRequestAsync(stream, root, lifetime).ConfigureAwait(false);
                     return;
                 }
 
@@ -1990,7 +2552,91 @@ public sealed class TransferCoordinator : IDisposable
             snapshot = ToSnapshot(state);
         }
 
+        if (snapshot is not null)
+        {
+            RecordHistory(snapshot);
+        }
+
         EmitTransfer(snapshot);
+    }
+
+    private void RecordHistory(TransferSnapshot snapshot)
+    {
+        var changed = false;
+        lock (_sync)
+        {
+            var entry = new TransferHistoryEntry
+            {
+                Id = snapshot.Id,
+                Direction = snapshot.Direction,
+                PeerId = snapshot.PeerId,
+                PeerName = snapshot.PeerName,
+                Files = snapshot.Files.Select(f => new TransferFile
+                {
+                    RelativePath = f.RelativePath,
+                    Size = f.Size
+                }).ToList(),
+                TotalBytes = snapshot.TotalBytes,
+                BytesTransferred = snapshot.BytesTransferred,
+                Status = snapshot.Status,
+                Message = snapshot.Message,
+                SavedFolder = snapshot.SavedFolder,
+                LocalFilePaths = snapshot.LocalFilePaths is null ? new List<string>() : snapshot.LocalFilePaths.ToList(),
+                StartedAtUtc = snapshot.StartedAtUtc,
+                UpdatedAtUtc = snapshot.UpdatedAtUtc
+            };
+
+            _config.TransferHistory.RemoveAll(h => string.Equals(h.Id, entry.Id, StringComparison.OrdinalIgnoreCase));
+            _config.TransferHistory.Insert(0, entry);
+            if (_config.TransferHistory.Count > MaxHistoryEntries)
+            {
+                _config.TransferHistory.RemoveRange(MaxHistoryEntries, _config.TransferHistory.Count - MaxHistoryEntries);
+            }
+
+            try
+            {
+                _store.Save(_config);
+                changed = true;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Could not persist transfer history: {ex}");
+            }
+        }
+
+        if (changed)
+        {
+            try
+            {
+                HistoryChanged?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"HistoryChanged handler error: {ex}");
+            }
+        }
+    }
+
+    private static TransferHistoryEntry CloneHistoryEntry(TransferHistoryEntry entry)
+    {
+        return new TransferHistoryEntry
+        {
+            Id = entry.Id,
+            Direction = entry.Direction,
+            PeerId = entry.PeerId,
+            PeerName = entry.PeerName,
+            Files = (entry.Files ?? new List<TransferFile>())
+                .Select(f => new TransferFile { RelativePath = f.RelativePath, Size = f.Size })
+                .ToList(),
+            TotalBytes = entry.TotalBytes,
+            BytesTransferred = entry.BytesTransferred,
+            Status = entry.Status,
+            Message = entry.Message,
+            SavedFolder = entry.SavedFolder,
+            LocalFilePaths = (entry.LocalFilePaths ?? new List<string>()).ToList(),
+            StartedAtUtc = entry.StartedAtUtc,
+            UpdatedAtUtc = entry.UpdatedAtUtc
+        };
     }
 
     private void SetActiveClient(string id, CancellationTokenSource cts, TcpClient client)

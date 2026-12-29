@@ -2,6 +2,7 @@ using Android.App;
 using Android.Content;
 using Android.Content.PM;
 using Android.Graphics;
+using Android.Media.Projection;
 using Android.OS;
 using Android.Provider;
 using Android.Views;
@@ -27,38 +28,56 @@ public sealed class MainActivity : Activity
     private const int PickFolderRequest = 1002;
     private const int NotificationPermissionRequest = 1003;
     private const int PickReceiveFolderRequest = 1004;
+    private const int CastScreenRequest = 1005;
+    private const int CastVideoRequest = 1006;
+    private const int CastAudioPermissionRequest = 1007;
     private const int MaxFilesPerTransfer = 20_000;
     private static bool _isVisible;
     public static bool IsVisible => _isVisible;
 
     private RyadomSession? _session;
-    private LinearLayout _root = null!;
-    private ScrollView _scroll = null!;
-    private LinearLayout _content = null!;
-    private LinearLayout _stageContainer = null!;
-    private LinearLayout _peersContainer = null!;
-    private LinearLayout _transfersContainer = null!;
-    private LinearLayout _transfersEmpty = null!;
-    private LinearLayout _updateBanner = null!;
-    private TextView _updateBannerTitle = null!;
-    private TextView _peersCountBadge = null!;
-    private TextView _transfersCountBadge = null!;
-    private TextView _bottomHeading = null!;
-    private TextView _bottomName = null!;
-    private Button _sendButton = null!;
-    private Button _refreshButton = null!;
-    private Button _updateButton = null!;
+    private FrameLayout _root = null!;
+    private FrameLayout _host = null!;
+    private AppOverlayHost? _overlayHost;
+    private ScrollView? _scroll;
+    private LinearLayout? _content;
+    private LinearLayout? _deviceList;
+    private LinearLayout? _emptyState;
+    private TextView? _countBadge;
+    private LinearLayout? _updateBanner;
+    private TextView? _updateBannerTitle;
+    private Button? _updateButton;
     private readonly List<StagedGroup> _groups = new();
     private readonly List<PeerInfo> _peers = new();
-    private readonly Dictionary<string, TransferCardUi> _cards = new();
-    private readonly List<string> _cardOrder = new();
-    private string? _selectedPeerId;
+    private string? _pendingPeerId;
+    private string? _pendingPeerName;
+    private bool _pendingBroadcast;
     private bool _busyStaging;
     private bool _offerDialogOpen;
     private bool _destinationDialogOpen;
     private OfferRequest? _offerAwaitingDestination;
     private bool _offerRemember;
+    private CastTargetInfo? _pendingCastTarget;
+    private bool _pendingCastAudio;
+    private TextView? _castStatusText;
+    private Button? _castScreenButton;
+    private Button? _castVideoButton;
+    private Button? _castStopButton;
     private string? _startupError;
+    private ScreenKind _currentScreen = ScreenKind.Main;
+    private HistoryScreen? _historyScreen;
+    private SettingsScreen? _settingsScreen;
+    private OnboardingScreen? _onboardingScreen;
+    private Handler? _clipboardHandler;
+    private Java.Lang.IRunnable? _clipboardRunnable;
+
+    private enum ScreenKind
+    {
+        Main,
+        History,
+        Settings,
+        Onboarding
+    }
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -88,6 +107,7 @@ public sealed class MainActivity : Activity
         _session.OfferArrived += OnOfferArrived;
         _session.UpdateStateChanged += OnUpdateStateChanged;
         _session.ConfigChanged += OnConfigChanged;
+        CastService.StateChanged += OnCastStateChanged;
 
         try
         {
@@ -97,7 +117,7 @@ public sealed class MainActivity : Activity
         catch (Exception ex)
         {
             _startupError = ex.Message;
-            Toast.MakeText(this, "Не удалось запустить приём файлов: " + ex.Message, ToastLength.Long)?.Show();
+            ShowNotice("Не удалось запустить приём файлов: " + ex.Message, NoticeTone.Error, true);
         }
 
         if (Build.VERSION.SdkInt >= BuildVersionCodes.Tiramisu &&
@@ -109,15 +129,12 @@ public sealed class MainActivity : Activity
         }
 
         LoadPeers(_session.Coordinator.GetPeers());
-        foreach (var snapshot in _session.Coordinator.GetTransferSnapshots().OrderBy(t => t.StartedAtUtc))
+        _overlayHost?.UpdateTransfers(_session.Coordinator.GetTransferSnapshots());
+        ShowMainScreen();
+        if (!_session.Coordinator.OnboardingCompleted)
         {
-            ApplyTransfer(snapshot);
+            ShowOnboardingScreen();
         }
-
-        RebuildStage();
-        RebuildPeers();
-        RefreshUpdateBanner();
-        UpdateBottomBar();
     }
 
     protected override void OnResume()
@@ -136,8 +153,19 @@ public sealed class MainActivity : Activity
         if (_session is not null)
         {
             LoadPeers(_session.Coordinator.GetPeers());
-            RebuildPeers();
-            UpdateBottomBar();
+            if (_currentScreen == ScreenKind.Main)
+            {
+                RefreshMainDevices();
+            }
+            else if (_currentScreen == ScreenKind.History)
+            {
+                _historyScreen?.Refresh();
+            }
+
+            StartClipboardPolling();
+            _session.Coordinator.AnnounceNow();
+            UpdateCastUi();
+            UpdateTransferStatusBar();
         }
 
         // The file picker and a fresh launch may leave the list scrolled past the
@@ -149,6 +177,12 @@ public sealed class MainActivity : Activity
     protected override void OnPause()
     {
         _isVisible = false;
+        StopClipboardPolling();
+        if (_session?.Coordinator.ClipboardSyncEnabled == true)
+        {
+            _session.Coordinator.SetLocalClipboardText(null);
+        }
+
         base.OnPause();
     }
 
@@ -160,6 +194,7 @@ public sealed class MainActivity : Activity
 
     protected override void OnDestroy()
     {
+        StopClipboardPolling();
         if (_session is not null)
         {
             _session.PeersChanged -= OnPeersChanged;
@@ -168,6 +203,8 @@ public sealed class MainActivity : Activity
             _session.UpdateStateChanged -= OnUpdateStateChanged;
             _session.ConfigChanged -= OnConfigChanged;
         }
+        CastService.StateChanged -= OnCastStateChanged;
+        _overlayHost?.Dispose();
 
         if (IsFinishing)
         {
@@ -179,11 +216,181 @@ public sealed class MainActivity : Activity
 
     // ----- Layout ----------------------------------------------------------
 
-    private LinearLayout BuildRoot()
+    private FrameLayout BuildRoot()
     {
-        _root = Ui.Column(this);
+        _root = new FrameLayout(this);
         _root.SetBackgroundColor(Ui.Background);
-        _root.AddView(BuildHeader(), new LinearLayout.LayoutParams(
+        _host = new FrameLayout(this);
+        _root.AddView(_host, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+        _overlayHost = new AppOverlayHost(this, _root);
+        return _root;
+    }
+
+    internal static void Notify(
+        Activity activity,
+        string message,
+        NoticeTone tone = NoticeTone.Info,
+        bool longDuration = false)
+    {
+        if (activity is MainActivity main && main._overlayHost is not null)
+        {
+            main._overlayHost.ShowNotice(message, tone, longDuration);
+            return;
+        }
+
+        Toast.MakeText(activity, message, longDuration ? ToastLength.Long : ToastLength.Short)?.Show();
+    }
+
+    private void ShowNotice(
+        string message,
+        NoticeTone tone = NoticeTone.Info,
+        bool longDuration = false) =>
+        Notify(this, message, tone, longDuration);
+
+    private void UpdateTransferStatusBar() =>
+        _overlayHost?.UpdateTransfers(_session?.Coordinator.GetTransferSnapshots());
+
+    private void ShowScreen(View view, ScreenKind kind)
+    {
+        _currentScreen = kind;
+        _host.RemoveAllViews();
+        _host.AddView(view, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+    }
+
+    private void ShowMainScreen()
+    {
+        _historyScreen = null;
+        _settingsScreen = null;
+        _onboardingScreen = null;
+        var view = BuildMainScreen();
+        ShowScreen(view, ScreenKind.Main);
+        _session?.Coordinator.AnnounceNow();
+        RefreshUpdateBanner();
+        RefreshMainDevices();
+        UpdateCastUi();
+    }
+
+    private void ShowHistoryScreen()
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        _historyScreen = new HistoryScreen(this, _session, ShowMainScreen, OpenLocalFile);
+        _settingsScreen = null;
+        _onboardingScreen = null;
+        ShowScreen(_historyScreen.Root, ScreenKind.History);
+    }
+
+    private void ShowSettingsScreen()
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        _settingsScreen = new SettingsScreen(this, _session, ShowMainScreen, StopAndExit, OpenAvailableUpdate);
+        _historyScreen = null;
+        _onboardingScreen = null;
+        ShowScreen(_settingsScreen.Root, ScreenKind.Settings);
+    }
+
+    private void ShowOnboardingScreen()
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        _onboardingScreen = new OnboardingScreen(this, _session, ShowMainScreen);
+        _historyScreen = null;
+        _settingsScreen = null;
+        ShowScreen(_onboardingScreen.Root, ScreenKind.Onboarding);
+    }
+
+    public override void OnBackPressed()
+    {
+        if (_currentScreen == ScreenKind.Main)
+        {
+            base.OnBackPressed();
+            return;
+        }
+
+        if (_currentScreen == ScreenKind.Onboarding)
+        {
+            return;
+        }
+
+        ShowMainScreen();
+    }
+
+    private LinearLayout BuildMainHeader()
+    {
+        var header = Ui.Row(this);
+        header.SetGravity(GravityFlags.CenterVertical);
+        header.SetPadding(Ui.Dp(this, 16), Ui.Dp(this, 12), Ui.Dp(this, 10), Ui.Dp(this, 10));
+        var logo = new ImageView(this);
+        logo.SetImageResource(Resource.Mipmap.icon);
+        logo.SetScaleType(ImageView.ScaleType.FitCenter);
+        header.AddView(logo, new LinearLayout.LayoutParams(Ui.Dp(this, 36), Ui.Dp(this, 36))
+        {
+            RightMargin = Ui.Dp(this, 9)
+        });
+        header.AddView(Ui.Text(this, "Рядом", 23f, Ui.Ink, bold: true));
+        header.AddView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        var history = Ui.Button(this, "🕘", Color.Transparent, Ui.Ink, 18f, 9, 4);
+        history.ContentDescription = "История передач";
+        history.Click += (_, _) => ShowHistoryScreen();
+        header.AddView(history, new LinearLayout.LayoutParams(
+            Ui.Dp(this, 42), Ui.Dp(this, 42)));
+
+        var settings = Ui.Button(this, "⚙", Color.Transparent, Ui.Ink, 20f, 9, 4);
+        settings.ContentDescription = "Настройки";
+        settings.Click += (_, _) => ShowSettingsScreen();
+        header.AddView(settings, new LinearLayout.LayoutParams(
+            Ui.Dp(this, 42), Ui.Dp(this, 42)));
+        return header;
+    }
+
+    private LinearLayout BuildUpdateBanner()
+    {
+        _updateBanner = Ui.Row(this);
+        _updateBanner.Background = Ui.Round(this, Ui.AccentSoft, 16);
+        _updateBanner.SetPadding(Ui.Dp(this, 13), Ui.Dp(this, 10), Ui.Dp(this, 13), Ui.Dp(this, 10));
+        _updateBanner.SetGravity(GravityFlags.CenterVertical);
+        _updateBanner.Visibility = ViewStates.Gone;
+        var bannerText = Ui.Column(this);
+        _updateBanner.AddView(bannerText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+        _updateBannerTitle = Ui.Text(this, "Доступно обновление", 13.5f, Ui.Accent, bold: true);
+        bannerText.AddView(_updateBannerTitle);
+        var updateSub = Ui.Text(this, "Откройте GitHub и скачайте новый APK.", 11.5f, Ui.Accent);
+        var subParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        {
+            TopMargin = Ui.Dp(this, 2)
+        };
+        bannerText.AddView(updateSub, subParams);
+        _updateButton = Ui.Button(this, "Скачать", Ui.Accent, Ui.White, 12.5f, 13, 7);
+        _updateButton.ContentDescription = "Открыть страницу обновления";
+        _updateButton.Click += (_, _) => OpenAvailableUpdate();
+        var buttonParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+        {
+            LeftMargin = Ui.Dp(this, 8)
+        };
+        _updateBanner.AddView(_updateButton, buttonParams);
+        return _updateBanner;
+    }
+
+    private LinearLayout BuildMainScreen()
+    {
+        var screen = Ui.Column(this);
+        screen.SetBackgroundColor(Ui.Background);
+        screen.AddView(BuildMainHeader(), new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
         _scroll = new ScrollView(this)
@@ -191,252 +398,601 @@ public sealed class MainActivity : Activity
             VerticalScrollBarEnabled = false,
             FillViewport = false
         };
-        _root.AddView(_scroll, new LinearLayout.LayoutParams(
+        screen.AddView(_scroll, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, 0, 1f));
 
         _content = Ui.Column(this);
-        var horizontal = Ui.Dp(this, 16);
-        _content.SetPadding(horizontal, Ui.Dp(this, 2), horizontal, Ui.Dp(this, 24));
+        _content.SetPadding(Ui.Dp(this, 16), Ui.Dp(this, 2), Ui.Dp(this, 16), Ui.Dp(this, 16));
         _scroll.AddView(_content, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
 
-        _updateBanner = Ui.Row(this);
-        _updateBanner.Background = Ui.Round(this, Ui.AccentSoft, 16);
-        var bannerPaddingH = Ui.Dp(this, 13);
-        var bannerPaddingV = Ui.Dp(this, 10);
-        _updateBanner.SetPadding(bannerPaddingH, bannerPaddingV, bannerPaddingH, bannerPaddingV);
-        _updateBanner.SetGravity(GravityFlags.CenterVertical);
-        _updateBanner.Visibility = ViewStates.Gone;
-        var bannerParams = new LinearLayout.LayoutParams(
+        var banner = BuildUpdateBanner();
+        _content.AddView(banner, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         {
-            BottomMargin = Ui.Dp(this, 12)
-        };
-        _content.AddView(_updateBanner, bannerParams);
+            BottomMargin = Ui.Dp(this, 10)
+        });
 
-        var bannerText = Ui.Column(this);
-        _updateBanner.AddView(bannerText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-        _updateBannerTitle = Ui.Text(this, "Доступно обновление", 13.5f, Ui.Accent, bold: true);
-        bannerText.AddView(_updateBannerTitle);
-        var updateSub = Ui.Text(this, "Откройте GitHub и скачайте новый APK.", 11.5f, Ui.Accent);
-        var updateSubParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-        {
-            TopMargin = Ui.Dp(this, 2)
-        };
-        bannerText.AddView(updateSub, updateSubParams);
-        _updateButton = Ui.Button(this, "Скачать", Ui.Accent, Ui.White, 12.5f, 13, 7);
-        _updateButton.ContentDescription = "Открыть страницу обновления";
-        _updateButton.Click += (_, _) => OpenAvailableUpdate();
-        var updateButtonParams = new LinearLayout.LayoutParams(
+        var heading = Ui.Row(this);
+        heading.SetGravity(GravityFlags.CenterVertical);
+        heading.AddView(Ui.Text(this, "Устройства рядом", 18f, Ui.Ink, bold: true));
+        _countBadge = Ui.Text(this, "0", 11f, Ui.Accent, medium: true);
+        _countBadge.Background = Ui.Round(this, Ui.AccentSoft, 10);
+        _countBadge.SetPadding(Ui.Dp(this, 8), Ui.Dp(this, 3), Ui.Dp(this, 8), Ui.Dp(this, 3));
+        heading.AddView(_countBadge, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
         {
             LeftMargin = Ui.Dp(this, 8)
-        };
-        _updateBanner.AddView(_updateButton, updateButtonParams);
+        });
+        heading.AddView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        var refresh = Ui.SoftButton(this, "Обновить");
+        refresh.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 12f);
+        refresh.ContentDescription = "Обновить список устройств";
+        refresh.Click += (_, _) => RefreshDevices();
+        heading.AddView(refresh);
+        _content.AddView(heading, Ui.MatchWrap());
 
-        var heroTitle = Ui.Text(this, "Отправить файлы", 27f, Ui.Ink, bold: true);
-        _content.AddView(heroTitle);
-        var heroSub = Ui.Text(this, "Выберите файлы или папку и устройство рядом.", 13f, Ui.Muted);
-        heroSub.SetLineSpacing(0, 1.1f);
-        var heroSubParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-        {
-            TopMargin = Ui.Dp(this, 4),
-            BottomMargin = Ui.Dp(this, 14)
-        };
-        _content.AddView(heroSub, heroSubParams);
-
-        _stageContainer = Ui.Card(this, Ui.Surface, 20, 16, Ui.Line);
-        var stageParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-        {
-            BottomMargin = Ui.Dp(this, 18)
-        };
-        _content.AddView(_stageContainer, stageParams);
-
-        var peersHeader = Ui.Row(this);
-        peersHeader.SetGravity(GravityFlags.CenterVertical);
-        _content.AddView(peersHeader, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-        peersHeader.AddView(Ui.Text(this, "Кому отправить", 17f, Ui.Ink, bold: true));
-        _peersCountBadge = Ui.Text(this, "в сети: 0", 11f, Ui.Accent, medium: true);
-        _peersCountBadge.Background = Ui.Round(this, Ui.AccentSoft, 10);
-        _peersCountBadge.SetPadding(Ui.Dp(this, 8), Ui.Dp(this, 3), Ui.Dp(this, 8), Ui.Dp(this, 3));
-        var peersBadgeParams = new LinearLayout.LayoutParams(
+        var hint = Ui.Row(this);
+        hint.SetGravity(GravityFlags.CenterVertical);
+        hint.SetPadding(0, Ui.Dp(this, 8), 0, Ui.Dp(this, 10));
+        hint.AddView(Ui.Text(this, "ⓘ", 12f, Ui.Accent), new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
         {
-            LeftMargin = Ui.Dp(this, 8)
-        };
-        peersHeader.AddView(_peersCountBadge, peersBadgeParams);
-        peersHeader.AddView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        _refreshButton = Ui.Button(this, "Найти устройства", Ui.AccentSoft, Ui.Accent, 12.5f, 12, 8);
-        _refreshButton.ContentDescription = "Найти устройства в локальной сети";
-        _refreshButton.Click += (_, _) =>
-        {
-            _session?.Coordinator.AnnounceNow();
-            Toast.MakeText(this, "Ищу устройства в локальной сети…", ToastLength.Short)?.Show();
-        };
-        peersHeader.AddView(_refreshButton);
+            RightMargin = Ui.Dp(this, 6)
+        });
+        hint.AddView(Ui.Text(this, "Удерживайте устройство для действий", 11.5f, Ui.Muted));
+        _content.AddView(hint, Ui.MatchWrap());
 
-        _peersContainer = Ui.Column(this);
-        var peersContainerParams = new LinearLayout.LayoutParams(
+        if (_session?.Coordinator.TvCastEnabled == true)
+        {
+            _content.AddView(BuildCastCard(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+            {
+                BottomMargin = Ui.Dp(this, 10)
+            });
+        }
+        else
+        {
+            _castStatusText = null;
+            _castScreenButton = null;
+            _castVideoButton = null;
+            _castStopButton = null;
+        }
+
+        _deviceList = Ui.Column(this);
+        _content.AddView(_deviceList, Ui.MatchWrap());
+
+        var footer = Ui.Text(this, "Только ваша локальная сеть · без интернета", 10.5f, Ui.Subtle);
+        footer.Gravity = GravityFlags.CenterHorizontal;
+        _content.AddView(footer, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         {
             TopMargin = Ui.Dp(this, 10)
-        };
-        _content.AddView(_peersContainer, peersContainerParams);
+        });
 
-        var transfersHeader = Ui.Row(this);
-        transfersHeader.SetGravity(GravityFlags.CenterVertical);
-        var transfersHeaderParams = new LinearLayout.LayoutParams(
+        return screen;
+    }
+
+    private LinearLayout BuildEmptyState()
+    {
+        var empty = Ui.Card(this, Ui.Quiet, 20, 24);
+        empty.SetGravity(GravityFlags.CenterHorizontal);
+        var icon = Ui.Text(this, "🖥", 26f, Ui.Accent);
+        icon.Gravity = GravityFlags.Center;
+        icon.Background = Ui.Round(this, Ui.AccentSoft, 20);
+        empty.AddView(icon, new LinearLayout.LayoutParams(Ui.Dp(this, 62), Ui.Dp(this, 62))
+        {
+            Gravity = GravityFlags.CenterHorizontal
+        });
+        var title = Ui.Text(this, "Устройства появятся здесь", 17f, Ui.Ink, bold: true);
+        title.Gravity = GravityFlags.CenterHorizontal;
+        empty.AddView(title, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        {
+            TopMargin = Ui.Dp(this, 12)
+        });
+        var hintText = string.IsNullOrWhiteSpace(_startupError)
+            ? "Откройте «Рядом» на другом устройстве в этой же сети — оно появится в списке автоматически."
+            : "Не удалось запустить поиск в сети: " + _startupError + " Перезапустите приложение; если ошибка повторится, проверьте доступ к локальной сети.";
+        var hint = Ui.Text(this, hintText, 12f, Ui.Muted);
+        hint.Gravity = GravityFlags.CenterHorizontal;
+        hint.SetLineSpacing(0, 1.12f);
+        empty.AddView(hint, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         {
             TopMargin = Ui.Dp(this, 6)
-        };
-        _content.AddView(transfersHeader, transfersHeaderParams);
-        transfersHeader.AddView(Ui.Text(this, "Передачи", 17f, Ui.Ink, bold: true));
-        _transfersCountBadge = Ui.Text(this, "0", 11f, Ui.Muted, medium: true);
-        _transfersCountBadge.Background = Ui.Round(this, Ui.Line, 10);
-        _transfersCountBadge.SetPadding(Ui.Dp(this, 8), Ui.Dp(this, 3), Ui.Dp(this, 8), Ui.Dp(this, 3));
-        _transfersCountBadge.Visibility = ViewStates.Gone;
-        var transferBadgeParams = new LinearLayout.LayoutParams(
+        });
+        var refresh = Ui.SoftButton(this, "Искать устройства");
+        refresh.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 12f);
+        refresh.Click += (_, _) => RefreshDevices();
+        empty.AddView(refresh, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
         {
-            LeftMargin = Ui.Dp(this, 8)
-        };
-        transfersHeader.AddView(_transfersCountBadge, transferBadgeParams);
-
-        _transfersContainer = Ui.Column(this);
-        var transfersParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-        {
-            TopMargin = Ui.Dp(this, 10)
-        };
-        _content.AddView(_transfersContainer, transfersParams);
-
-        _transfersEmpty = Ui.Card(this, Ui.Quiet, 18, 20);
-        _transfersEmpty.SetGravity(GravityFlags.CenterHorizontal);
-        var emptyIcon = Ui.Text(this, "↻", 21f, Ui.Subtle, medium: true);
-        emptyIcon.Gravity = GravityFlags.Center;
-        emptyIcon.Background = Ui.Round(this, Ui.Surface, 22);
-        var emptyIconParams = new LinearLayout.LayoutParams(Ui.Dp(this, 44), Ui.Dp(this, 44))
-        {
-            Gravity = GravityFlags.CenterHorizontal
-        };
-        _transfersEmpty.AddView(emptyIcon, emptyIconParams);
-        var emptyTitle = Ui.Text(this, "Здесь будет виден прогресс", 14.5f, Ui.Ink, bold: true);
-        var emptyTitleParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
-        {
-            TopMargin = Ui.Dp(this, 10)
-        };
-        _transfersEmpty.AddView(emptyTitle, emptyTitleParams);
-        var emptyText = Ui.Text(this, "Отправленные и принятые файлы появятся в этом списке.", 12f, Ui.Muted);
-        emptyText.Gravity = GravityFlags.CenterHorizontal;
-        emptyText.SetLineSpacing(0, 1.1f);
-        var emptyTextParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-        {
-            TopMargin = Ui.Dp(this, 4)
-        };
-        _transfersEmpty.AddView(emptyText, emptyTextParams);
-        var emptyWrapperParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-        {
-            TopMargin = Ui.Dp(this, 10)
-        };
-        _content.AddView(_transfersEmpty, emptyWrapperParams);
-
-        var footer = Ui.Text(this, "Только ваша локальная сеть · без облака и аккаунтов", 11f, Ui.Subtle);
-        footer.Gravity = GravityFlags.CenterHorizontal;
-        var footerParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-        {
-            TopMargin = Ui.Dp(this, 16)
-        };
-        _content.AddView(footer, footerParams);
-
-        _root.AddView(BuildBottomBar(), new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-        return _root;
+            TopMargin = Ui.Dp(this, 14)
+        });
+        return empty;
     }
 
-    private LinearLayout BuildHeader()
+    private View BuildCastCard()
     {
-        var header = Ui.Row(this);
-        header.SetGravity(GravityFlags.CenterVertical);
-        var h = Ui.Dp(this, 16);
-        header.SetPadding(h, Ui.Dp(this, 12), h, Ui.Dp(this, 10));
-
-        var logo = new ImageView(this);
-        logo.SetImageResource(Resource.Mipmap.icon);
-        logo.SetScaleType(ImageView.ScaleType.FitCenter);
-        var logoParams = new LinearLayout.LayoutParams(Ui.Dp(this, 38), Ui.Dp(this, 38))
+        var card = Ui.Card(this, Ui.Surface, 16, 13, Ui.Line);
+        var titleRow = Ui.Row(this);
+        titleRow.SetGravity(GravityFlags.CenterVertical);
+        titleRow.AddView(Ui.Text(this, "📺", 18f, Ui.Accent), new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
         {
             RightMargin = Ui.Dp(this, 8)
-        };
-        header.AddView(logo, logoParams);
+        });
+        titleRow.AddView(Ui.Text(this, "Трансляция на ТВ · альфа", 14.5f, Ui.Ink, bold: true));
+        card.AddView(titleRow, Ui.MatchWrap());
 
-        header.AddView(Ui.Text(this, "рядом", 23f, Ui.Ink, bold: true));
-        var badge = Ui.Text(this, "локальная сеть", 10.5f, Ui.Accent, medium: true);
-        badge.Background = Ui.Round(this, Ui.AccentSoft, 10);
-        badge.SetPadding(Ui.Dp(this, 8), Ui.Dp(this, 3), Ui.Dp(this, 8), Ui.Dp(this, 3));
-        var badgeParams = new LinearLayout.LayoutParams(
+        _castStatusText = Ui.Text(this, "", 11.5f, Ui.Muted);
+        _castStatusText.SetLineSpacing(0, 1.08f);
+        _castStatusText.SetPadding(0, Ui.Dp(this, 5), 0, 0);
+        card.AddView(_castStatusText, Ui.MatchWrap());
+
+        var buttons = Ui.Row(this);
+        buttons.SetGravity(GravityFlags.CenterVertical);
+        buttons.SetPadding(0, Ui.Dp(this, 10), 0, 0);
+        _castScreenButton = Ui.PrimaryButton(this, "Показать экран");
+        _castScreenButton.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 12f);
+        _castScreenButton.Click += (_, _) => BeginCastSelection(false);
+        buttons.AddView(_castScreenButton);
+
+        _castVideoButton = Ui.SoftButton(this, "Видео");
+        _castVideoButton.SetTextSize(global::Android.Util.ComplexUnitType.Sp, 12f);
+        _castVideoButton.Click += (_, _) => BeginCastSelection(true);
+        buttons.AddView(_castVideoButton, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
         {
-            LeftMargin = Ui.Dp(this, 8)
-        };
-        header.AddView(badge, badgeParams);
-        header.AddView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
+            LeftMargin = Ui.Dp(this, 7)
+        });
 
-        var settings = Ui.Button(this, "⚙", Ui.AccentSoft, Ui.Accent, 19f, 9, 4);
-        settings.ContentDescription = "Настройки";
-        settings.Click += (_, _) =>
+        _castStopButton = Ui.Button(this, "Остановить", Ui.DangerSoft, Ui.Danger, 12f, 12, 7);
+        _castStopButton.Click += (_, _) => StopCast();
+        buttons.AddView(_castStopButton, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
         {
-            if (_session is not null)
-            {
-                SettingsDialog.Show(this, _session);
-            }
-        };
-        header.AddView(settings);
-        return header;
+            LeftMargin = Ui.Dp(this, 7)
+        });
+        card.AddView(buttons, Ui.MatchWrap());
+        return card;
     }
 
-    private LinearLayout BuildBottomBar()
+    private void UpdateCastUi()
     {
-        var bar = Ui.Row(this);
-        bar.Background = Ui.Round(this, Ui.Surface, 22, Ui.Line, 1);
-        bar.SetGravity(GravityFlags.CenterVertical);
-        var h = Ui.Dp(this, 16);
-        bar.SetPadding(h, Ui.Dp(this, 10), h, Ui.Dp(this, 10));
-
-        var column = Ui.Column(this);
-        bar.AddView(column, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-        _bottomHeading = Ui.Text(this, "Получатель", 11f, Ui.Muted);
-        column.AddView(_bottomHeading);
-        _bottomName = Ui.Text(this, "Нет устройств в сети", 15f, Ui.Ink, bold: true);
-        _bottomName.SetSingleLine(true);
-        _bottomName.Ellipsize = global::Android.Text.TextUtils.TruncateAt.End;
-        var nameParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        if (_session is null || !_session.Coordinator.TvCastEnabled ||
+            _castStatusText is null || _castScreenButton is null ||
+            _castVideoButton is null || _castStopButton is null)
         {
-            TopMargin = Ui.Dp(this, 2)
-        };
-        column.AddView(_bottomName, nameParams);
+            return;
+        }
 
-        _sendButton = Ui.PrimaryButton(this, "Отправить");
-        _sendButton.SetPadding(Ui.Dp(this, 22), Ui.Dp(this, 11), Ui.Dp(this, 22), Ui.Dp(this, 11));
-        _sendButton.Click += (_, _) => SendSelected();
-        Ui.SetEnabled(_sendButton, false);
-        var sendParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+        var running = CastService.IsRunning;
+        if (running)
         {
-            LeftMargin = Ui.Dp(this, 10)
-        };
-        bar.AddView(_sendButton, sendParams);
-        bar.Elevation = Ui.Dp(this, 8);
-        return bar;
+            var target = CastService.ActiveTarget ?? "телевизор";
+            _castStatusText.Text = CastService.ActiveMode == CastProtocol.ModeScreen
+                ? $"Показываем экран на «{target}»."
+                : $"Видео воспроизводится на «{target}».";
+        }
+        else
+        {
+            var tvCount = _peers.Count(p => p.IsOnline && p.CastPort is > 0 and <= 65535);
+            _castStatusText.Text = tvCount == 0
+                ? "Телевизор не найден. Включите «Ryadom.Cast» на телевизоре в этой же сети."
+                : $"Найдено телевизоров: {tvCount}. Выберите, что показать.";
+        }
+
+        _castScreenButton.Enabled = !running;
+        _castVideoButton.Enabled = !running;
+        _castStopButton.Enabled = running;
+        _castStopButton.Alpha = running ? 1f : 0.45f;
+    }
+
+    private void OnCastStateChanged()
+    {
+        RunOnUiThread(() =>
+        {
+            if (!IsFinishing && !IsDestroyed)
+            {
+                UpdateCastUi();
+            }
+        });
+    }
+
+    private void BeginCastSelection(bool video)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        if (CastService.IsRunning)
+        {
+            ShowNotice("Трансляция уже идёт. Сначала остановите её.", NoticeTone.Warning);
+            return;
+        }
+
+        var tvs = _session.Coordinator.GetPeers()
+            .Where(p => p.IsOnline && p.CastPort is > 0 and <= 65535)
+            .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        if (tvs.Count == 0)
+        {
+            ShowNotice("Телевизор не найден. Включите «Ryadom.Cast» на телевизоре в этой же сети.",
+                NoticeTone.Warning, true);
+            return;
+        }
+
+        if (tvs.Count == 1)
+        {
+            StartCast(tvs[0], video);
+            return;
+        }
+
+        var labels = tvs.Select(p => p.Name).ToArray();
+        new AlertDialog.Builder(this)
+            .SetTitle("Выберите телевизор")
+            .SetItems(labels, (_, args) =>
+            {
+                if (args.Which >= 0 && args.Which < tvs.Count)
+                {
+                    StartCast(tvs[args.Which], video);
+                }
+            })
+            .SetNegativeButton("Отмена", (_, _) => { })
+            .Show();
+    }
+
+    private void StartCast(PeerInfo target, bool video)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        _pendingCastTarget = new CastTargetInfo(target.Id, target.Name, target.IpAddress, target.CastPort);
+        try
+        {
+            if (video)
+            {
+                _pendingCastAudio = false;
+                var intent = new Intent(Intent.ActionOpenDocument);
+                intent.AddCategory(Intent.CategoryOpenable);
+                intent.SetType("video/*");
+                StartActivityForResult(intent, CastVideoRequest);
+            }
+            else
+            {
+                if (CheckSelfPermission(global::Android.Manifest.Permission.RecordAudio) != Permission.Granted)
+                {
+                    ShowNotice(
+                        "Для передачи звука нужно разрешение на запись аудио. Микрофон не используется.",
+                        NoticeTone.Info, true);
+                    RequestPermissions(
+                        new[] { global::Android.Manifest.Permission.RecordAudio },
+                        CastAudioPermissionRequest);
+                    return;
+                }
+
+                _pendingCastAudio = true;
+                RequestCastScreenCapture();
+            }
+        }
+        catch (Exception ex)
+        {
+            _pendingCastTarget = null;
+            ShowNotice("Не удалось запустить трансляцию: " + ex.Message, NoticeTone.Error, true);
+        }
+    }
+
+    private void RequestCastScreenCapture()
+    {
+        var manager = (MediaProjectionManager?)GetSystemService(MediaProjectionService);
+        if (manager is null)
+        {
+            _pendingCastTarget = null;
+            _pendingCastAudio = false;
+            ShowNotice("Здесь недоступна демонстрация экрана.", NoticeTone.Warning, true);
+            return;
+        }
+
+        StartActivityForResult(manager.CreateScreenCaptureIntent(), CastScreenRequest);
+    }
+
+    public override void OnRequestPermissionsResult(
+        int requestCode,
+        string[] permissions,
+        Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != CastAudioPermissionRequest)
+        {
+            return;
+        }
+
+        if (_pendingCastTarget is null)
+        {
+            return;
+        }
+
+        var granted = grantResults.Length > 0 && grantResults[0] == Permission.Granted;
+        _pendingCastAudio = granted;
+        if (!granted)
+        {
+            ShowNotice(
+                "Звук не передан: нет разрешения на запись аудио. Экран будет показан без звука.",
+                NoticeTone.Warning, true);
+        }
+
+        try
+        {
+            RequestCastScreenCapture();
+        }
+        catch (Exception ex)
+        {
+            _pendingCastTarget = null;
+            _pendingCastAudio = false;
+            ShowNotice("Не удалось запустить трансляцию: " + ex.Message, NoticeTone.Error, true);
+        }
+    }
+
+    private void StopCast()
+    {
+        try
+        {
+            var intent = new Intent(this, typeof(CastService)).SetAction(CastService.ActionStop);
+            StartService(intent);
+        }
+        catch (Exception ex)
+        {
+            ShowNotice("Не удалось остановить трансляцию: " + ex.Message, NoticeTone.Error, true);
+        }
+    }
+
+    private void RefreshDevices()
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        _session.Coordinator.AnnounceNow();
+        LoadPeers(_session.Coordinator.GetPeers());
+        if (_currentScreen == ScreenKind.Main)
+        {
+            RefreshMainDevices();
+        }
+
+        ShowNotice("Ищу устройства в локальной сети…");
+    }
+
+    private void RefreshMainDevices()
+    {
+        if (_currentScreen != ScreenKind.Main || _deviceList is null || _session is null)
+        {
+            return;
+        }
+
+        _deviceList.RemoveAllViews();
+        if (_countBadge is not null)
+        {
+            _countBadge.Text = _peers.Count.ToString();
+        }
+
+        if (_peers.Count == 0)
+        {
+            _deviceList.AddView(BuildEmptyState(), Ui.MatchWrap());
+            return;
+        }
+
+        var trusted = _session.Coordinator.GetTrustedDevices()
+            .Select(d => d.DeviceId)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var clipboardEnabled = _session.Coordinator.ClipboardSyncEnabled;
+        var activeTransfers = _session.Coordinator.GetTransferSnapshots()
+            .Where(t => t.Status is TransferStatus.Waiting or TransferStatus.Active)
+            .ToList();
+
+        foreach (var peer in _peers)
+        {
+            var isTrusted = trusted.Contains(peer.Id);
+            var card = Ui.Card(this, Ui.Surface, 16, 13, Ui.Line);
+            card.Orientation = Orientation.Horizontal;
+            card.SetGravity(GravityFlags.CenterVertical);
+            card.LongClickable = true;
+            card.Focusable = true;
+            card.ContentDescription = "Действия с устройством " + peer.Name;
+
+            var icon = Ui.Text(this, Ui.DeviceEmoji(peer.DeviceType), 20f,
+                peer.IsOnline ? Ui.Accent : Ui.Muted);
+            icon.Gravity = GravityFlags.Center;
+            icon.Background = Ui.Round(this, peer.IsOnline ? Ui.AccentSoft : Ui.Line, 13);
+            card.AddView(icon, new LinearLayout.LayoutParams(Ui.Dp(this, 44), Ui.Dp(this, 44))
+            {
+                RightMargin = Ui.Dp(this, 12)
+            });
+
+            var column = Ui.Column(this);
+            card.AddView(column, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+            var name = Ui.Text(this, peer.Name, 15f, peer.IsOnline ? Ui.Ink : Ui.Muted, bold: true);
+            name.SetSingleLine(true);
+            name.Ellipsize = global::Android.Text.TextUtils.TruncateAt.End;
+            column.AddView(name);
+
+            long total = 0;
+            long done = 0;
+            var hasActive = false;
+            foreach (var transfer in activeTransfers)
+            {
+                if (!string.Equals(transfer.PeerId, peer.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                hasActive = true;
+                total += Math.Max(0, transfer.TotalBytes);
+                done += Math.Clamp(transfer.BytesTransferred, 0, Math.Max(0, transfer.TotalBytes));
+            }
+
+            if (hasActive)
+            {
+                var percent = total > 0 ? Math.Round(done * 100.0 / total, 1) : 0;
+                var progressRow = Ui.Row(this);
+                progressRow.SetGravity(GravityFlags.CenterVertical);
+                var progress = new ProgressBar(this, null,
+                    global::Android.Resource.Attribute.ProgressBarStyleHorizontal)
+                {
+                    Max = 1000,
+                    Progress = (int)Math.Round(percent * 10)
+                };
+                progress.ProgressTintList = global::Android.Content.Res.ColorStateList.ValueOf(Ui.Accent);
+                progress.ProgressBackgroundTintList = global::Android.Content.Res.ColorStateList.ValueOf(Ui.Line);
+                var progressParams = new LinearLayout.LayoutParams(0, Ui.Dp(this, 7), 1f)
+                {
+                    RightMargin = Ui.Dp(this, 8)
+                };
+                progressRow.AddView(progress, progressParams);
+                progressRow.AddView(Ui.Text(this, $"{Math.Floor(percent):0}%", 11.5f, Ui.Accent, bold: true));
+                column.AddView(progressRow, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+                {
+                    TopMargin = Ui.Dp(this, 7)
+                });
+            }
+
+            var status = Ui.Row(this);
+            status.SetGravity(GravityFlags.CenterVertical);
+            var dot = Ui.Text(this, "●", 11f, peer.IsOnline ? Ui.Success : Ui.Subtle);
+            status.AddView(dot, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
+            {
+                RightMargin = Ui.Dp(this, 9)
+            });
+            if (clipboardEnabled && peer.IsOnline && peer.ClipboardAvailable)
+            {
+                var clipboard = Ui.Text(this, "📋", 15f, Ui.Ink);
+                clipboard.Gravity = GravityFlags.Center;
+                clipboard.Background = Ui.Round(this, Ui.AccentSoft, 9);
+                status.AddView(clipboard, new LinearLayout.LayoutParams(
+                    Ui.Dp(this, 28), Ui.Dp(this, 28)) { RightMargin = Ui.Dp(this, 8) });
+            }
+
+            status.AddView(Ui.Text(this, isTrusted ? "🔒" : "🔓", 15f,
+                isTrusted ? Ui.Accent : Ui.Subtle));
+            card.AddView(status);
+
+            var capturedPeer = peer;
+            card.LongClick += (_, e) =>
+            {
+                ShowDeviceActions(capturedPeer);
+                e.Handled = true;
+            };
+            _deviceList.AddView(card, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+            {
+                BottomMargin = Ui.Dp(this, 10)
+            });
+        }
+    }
+
+    private void ShowDeviceActions(PeerInfo peer)
+    {
+        if (_session is null)
+        {
+            return;
+        }
+
+        var trusted = _session.Coordinator.GetTrustedDevices()
+            .Any(d => string.Equals(d.DeviceId, peer.Id, StringComparison.OrdinalIgnoreCase));
+        AndroidSheets.ShowDeviceActions(
+            this,
+            _session,
+            peer,
+            trusted,
+            (id, name) =>
+            {
+                _pendingPeerId = id;
+                _pendingPeerName = name;
+                _pendingBroadcast = false;
+                PickFiles();
+            },
+            () =>
+            {
+                _pendingPeerId = null;
+                _pendingPeerName = null;
+                _pendingBroadcast = true;
+                PickFiles();
+            },
+            () =>
+            {
+                if (_currentScreen == ScreenKind.Main)
+                {
+                    RefreshMainDevices();
+                }
+            },
+            castPeer => StartCast(castPeer, false),
+            castPeer => StartCast(castPeer, true));
+    }
+
+    private void StartClipboardPolling()
+    {
+        StopClipboardPolling();
+        if (_session is null || !_isVisible || !_session.Coordinator.ClipboardSyncEnabled)
+        {
+            return;
+        }
+
+        _clipboardHandler ??= new Handler(Looper.MainLooper!);
+        _clipboardRunnable ??= new Java.Lang.Runnable(PollClipboard);
+        PollClipboard();
+    }
+
+    private void PollClipboard()
+    {
+        if (_session is null || !_isVisible || !_session.Coordinator.ClipboardSyncEnabled)
+        {
+            return;
+        }
+
+        string? text = null;
+        try
+        {
+            var clipboard = (ClipboardManager?)GetSystemService(Context.ClipboardService);
+            var clip = clipboard?.PrimaryClip;
+            if (clip is not null && clip.ItemCount > 0)
+            {
+                var item = clip.GetItemAt(0);
+                if (item is not null)
+                {
+                    text = item.Text?.ToString();
+                    if (text is not null && text.Length > TransferCoordinator.MaxClipboardTextChars)
+                    {
+                        text = null;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Android 10+ may reject clipboard reads while the app is not in the foreground.
+        }
+
+        _session.Coordinator.SetLocalClipboardText(text);
+        if (_clipboardHandler is not null && _clipboardRunnable is not null)
+        {
+            _clipboardHandler.RemoveCallbacks(_clipboardRunnable);
+            _clipboardHandler.PostDelayed(_clipboardRunnable, 1000);
+        }
+    }
+
+    private void StopClipboardPolling()
+    {
+        if (_clipboardHandler is not null && _clipboardRunnable is not null)
+        {
+            _clipboardHandler.RemoveCallbacks(_clipboardRunnable);
+        }
     }
 
     private void ApplyInsets()
@@ -472,20 +1028,24 @@ public sealed class MainActivity : Activity
             }
 
             LoadPeers(peers);
-            RebuildPeers();
-            UpdateBottomBar();
+            if (_currentScreen == ScreenKind.Main)
+            {
+                RefreshMainDevices();
+            }
+            else if (_currentScreen == ScreenKind.History)
+            {
+                _historyScreen?.Refresh();
+            }
+
+            UpdateCastUi();
         });
     }
 
     private void LoadPeers(IReadOnlyList<PeerInfo> peers)
     {
         _peers.Clear();
-        _peers.AddRange(peers.OrderByDescending(p => p.IsOnline)
-            .ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase));
-        if (_selectedPeerId is not null && !_peers.Any(p => p.Id == _selectedPeerId && p.IsOnline))
-        {
-            _selectedPeerId = null;
-        }
+        _peers.AddRange(peers.Where(p => p.IsOnline)
+            .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase));
     }
 
     private void OnTransferChanged(TransferSnapshot snapshot)
@@ -518,8 +1078,18 @@ public sealed class MainActivity : Activity
         {
             if (!IsFinishing && !IsDestroyed)
             {
-                RebuildPeers();
-                UpdateBottomBar();
+                LoadPeers(_session?.Coordinator.GetPeers() ?? Array.Empty<PeerInfo>());
+                if (_currentScreen == ScreenKind.Main)
+                {
+                    RefreshMainDevices();
+                }
+                else if (_currentScreen == ScreenKind.History)
+                {
+                    _historyScreen?.Refresh();
+                }
+
+                StartClipboardPolling();
+                UpdateCastUi();
             }
         });
     }
@@ -527,318 +1097,6 @@ public sealed class MainActivity : Activity
     private void OnOfferArrived(OfferRequest offer)
     {
         RunOnUiThread(ShowNextPendingOffer);
-    }
-
-    // ----- Peers / bottom bar ---------------------------------------------
-
-    private void RebuildPeers()
-    {
-        _peersContainer.RemoveAllViews();
-        var onlineCount = _peers.Count(p => p.IsOnline);
-        _peersCountBadge.Text = $"в сети: {onlineCount}";
-        _peersCountBadge.SetTextColor(onlineCount > 0 ? Ui.Accent : Ui.Muted);
-        _peersCountBadge.Background = Ui.Round(this, onlineCount > 0 ? Ui.AccentSoft : Ui.Line, 10);
-
-        if (_peers.Count == 0)
-        {
-            var empty = Ui.Card(this, Ui.Quiet, 18, 14);
-            empty.Orientation = Orientation.Horizontal;
-            empty.SetGravity(GravityFlags.CenterVertical);
-
-            var search = Ui.Text(this, "⌕", 22f, Ui.Subtle, medium: true);
-            search.Gravity = GravityFlags.Center;
-            search.Background = Ui.Round(this, Ui.Surface, 20);
-            var searchParams = new LinearLayout.LayoutParams(Ui.Dp(this, 40), Ui.Dp(this, 40))
-            {
-                RightMargin = Ui.Dp(this, 11)
-            };
-            empty.AddView(search, searchParams);
-            var text = Ui.Column(this);
-            empty.AddView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-            text.AddView(Ui.Text(this, "Пока никого нет рядом", 14f, Ui.Ink, bold: true));
-            var hintText = string.IsNullOrWhiteSpace(_startupError)
-                ? "Откройте «Рядом» на другом устройстве в этой же сети — оно появится здесь само. Если компьютер не появляется, разрешите Ryadom в брандмауэре Windows для частной сети."
-                : "Не удалось запустить поиск в сети: " + _startupError + " Перезапустите приложение; если ошибка повторится, проверьте доступ к локальной сети.";
-            var hint = Ui.Text(this, hintText, 11.5f, Ui.Muted);
-            hint.SetLineSpacing(0, 1.1f);
-            var hintParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-            {
-                TopMargin = Ui.Dp(this, 3)
-            };
-            text.AddView(hint, hintParams);
-            _peersContainer.AddView(empty, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-            return;
-        }
-
-        var trusted = _session?.Coordinator.GetTrustedDevices()
-            .Select(d => d.DeviceId)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>();
-        foreach (var peer in _peers)
-        {
-            var selected = string.Equals(peer.Id, _selectedPeerId, StringComparison.OrdinalIgnoreCase);
-            var card = Ui.Card(this, selected ? Ui.AccentSoft : Ui.Surface, 16, 12, selected ? Ui.Accent : Ui.Line);
-            card.Orientation = Orientation.Horizontal;
-            card.SetGravity(GravityFlags.CenterVertical);
-            card.Clickable = true;
-            card.Focusable = true;
-            card.Enabled = peer.IsOnline;
-            card.Alpha = peer.IsOnline ? 1f : 0.55f;
-            var cardParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-            {
-                BottomMargin = Ui.Dp(this, 8)
-            };
-
-            var initial = string.IsNullOrWhiteSpace(peer.Name) ? "?" : peer.Name.Trim()[..1].ToUpperInvariant();
-            var avatar = Ui.Text(this, initial, 15f, selected ? Ui.White : Ui.Accent, bold: true);
-            avatar.Gravity = GravityFlags.Center;
-            avatar.Background = Ui.Round(this, selected ? Ui.Accent : Ui.AccentSoft, 20);
-            var avatarParams = new LinearLayout.LayoutParams(Ui.Dp(this, 40), Ui.Dp(this, 40))
-            {
-                RightMargin = Ui.Dp(this, 11)
-            };
-            card.AddView(avatar, avatarParams);
-
-            var column = Ui.Column(this);
-            card.AddView(column, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-            var name = Ui.Text(this, peer.Name, 14.5f, Ui.Ink, bold: true);
-            name.SetSingleLine(true);
-            name.Ellipsize = global::Android.Text.TextUtils.TruncateAt.End;
-            column.AddView(name);
-            var details = peer.IsOnline ? $"в сети · {peer.IpAddress}" : "не в сети";
-            if (trusted.Contains(peer.Id))
-            {
-                details += " · доверенное";
-            }
-
-            var detailsView = Ui.Text(this, details, 11.5f, peer.IsOnline ? Ui.Muted : Ui.Subtle);
-            var detailsParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-            {
-                TopMargin = Ui.Dp(this, 3)
-            };
-            column.AddView(detailsView, detailsParams);
-            if (selected)
-            {
-                var check = Ui.Text(this, "✓", 17f, Ui.Accent, bold: true);
-                var checkParams = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
-                {
-                    LeftMargin = Ui.Dp(this, 8)
-                };
-                card.AddView(check, checkParams);
-            }
-
-            if (peer.IsOnline)
-            {
-                card.Click += (_, _) =>
-                {
-                    _selectedPeerId = peer.Id;
-                    RebuildPeers();
-                    UpdateBottomBar();
-                };
-            }
-
-            _peersContainer.AddView(card, cardParams);
-        }
-    }
-
-    private void UpdateBottomBar()
-    {
-        var selected = _selectedPeerId is null
-            ? null
-            : _peers.FirstOrDefault(p => string.Equals(p.Id, _selectedPeerId, StringComparison.OrdinalIgnoreCase));
-        if (selected is not null)
-        {
-            _bottomHeading.Text = "Получатель · в сети";
-            _bottomName.Text = selected.Name;
-        }
-        else
-        {
-            _bottomHeading.Text = "Получатель";
-            _bottomName.Text = _peers.Any(p => p.IsOnline) ? "Выберите устройство" : "Нет устройств в сети";
-        }
-
-        var canSend = selected is not null && _groups.Count > 0 && !_busyStaging;
-        Ui.SetEnabled(_sendButton, canSend);
-    }
-
-    // ----- Staging ---------------------------------------------------------
-
-    private void RebuildStage()
-    {
-        _stageContainer.RemoveAllViews();
-        if (_busyStaging)
-        {
-            var busy = Ui.Column(this);
-            busy.SetGravity(GravityFlags.CenterHorizontal);
-            busy.AddView(Ui.Text(this, "Подготовка файлов…", 15f, Ui.Ink, bold: true));
-            var hint = Ui.Text(this, "Копируем выбранное в защищённую папку приложения.", 12f, Ui.Muted);
-            hint.Gravity = GravityFlags.CenterHorizontal;
-            var p = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-            {
-                TopMargin = Ui.Dp(this, 4)
-            };
-            busy.AddView(hint, p);
-            _stageContainer.AddView(busy);
-            return;
-        }
-
-        if (_groups.Count == 0)
-        {
-            var body = Ui.Column(this);
-            body.SetGravity(GravityFlags.CenterHorizontal);
-            var icon = Ui.Text(this, "↑", 22f, Ui.Accent, medium: true);
-            icon.Gravity = GravityFlags.Center;
-            icon.Background = Ui.Round(this, Ui.AccentSoft, 24);
-            var iconParams = new LinearLayout.LayoutParams(Ui.Dp(this, 48), Ui.Dp(this, 48))
-            {
-                Gravity = GravityFlags.CenterHorizontal
-            };
-            body.AddView(icon, iconParams);
-            var title = Ui.Text(this, "Файлы ещё не выбраны", 16.5f, Ui.Ink, bold: true);
-            title.Gravity = GravityFlags.CenterHorizontal;
-            var titleParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-            {
-                TopMargin = Ui.Dp(this, 10)
-            };
-            body.AddView(title, titleParams);
-            var desc = Ui.Text(this, "Можно отправить несколько файлов или папку целиком.", 12.5f, Ui.Muted);
-            desc.Gravity = GravityFlags.CenterHorizontal;
-            var descParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-            {
-                TopMargin = Ui.Dp(this, 4)
-            };
-            body.AddView(desc, descParams);
-
-            var buttons = Ui.Row(this);
-            buttons.SetGravity(GravityFlags.Center);
-            var btnParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
-            {
-                TopMargin = Ui.Dp(this, 12)
-            };
-            var pickFiles = Ui.PrimaryButton(this, "Выбрать файлы");
-            pickFiles.Click += (_, _) => PickFiles();
-            buttons.AddView(pickFiles, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
-            {
-                RightMargin = Ui.Dp(this, 8)
-            });
-            var pickFolder = Ui.SoftButton(this, "Выбрать папку");
-            pickFolder.Click += (_, _) => PickFolder();
-            buttons.AddView(pickFolder);
-            body.AddView(buttons, btnParams);
-            _stageContainer.AddView(body);
-            return;
-        }
-
-        var header = Ui.Row(this);
-        header.SetGravity(GravityFlags.CenterVertical);
-        _stageContainer.AddView(header, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-        header.AddView(Ui.Text(this, "Готово к отправке", 14.5f, Ui.Ink, bold: true));
-        var badge = Ui.Text(this, _groups.Count.ToString(), 11f, Ui.Accent, medium: true);
-        badge.Background = Ui.Round(this, Ui.AccentSoft, 10);
-        badge.SetPadding(Ui.Dp(this, 8), Ui.Dp(this, 3), Ui.Dp(this, 8), Ui.Dp(this, 3));
-        header.AddView(badge, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
-        {
-            LeftMargin = Ui.Dp(this, 8)
-        });
-        header.AddView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        var clear = Ui.LinkButton(this, "Очистить");
-        clear.Click += (_, _) => ClearGroups();
-        header.AddView(clear);
-
-        foreach (var group in _groups.ToList())
-        {
-            var row = Ui.Row(this);
-            row.SetGravity(GravityFlags.CenterVertical);
-            var rowParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-            {
-                TopMargin = Ui.Dp(this, 9)
-            };
-            var groupIcon = Ui.Text(this, "▤", 15f, Ui.Accent, medium: true);
-            groupIcon.Gravity = GravityFlags.Center;
-            groupIcon.Background = Ui.Round(this, Ui.AccentSoft, 17);
-            row.AddView(groupIcon, new LinearLayout.LayoutParams(Ui.Dp(this, 34), Ui.Dp(this, 34))
-            {
-                RightMargin = Ui.Dp(this, 9)
-            });
-            var info = Ui.Column(this);
-            row.AddView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
-            var groupName = Ui.Text(this, group.Name, 13.5f, Ui.Ink, bold: true);
-            groupName.SetSingleLine(true);
-            groupName.Ellipsize = global::Android.Text.TextUtils.TruncateAt.End;
-            info.AddView(groupName);
-            var kind = group.IsFolder ? "Папка · " : "";
-            var sub = Ui.Text(this, $"{kind}{Ui.FormatFiles(group.Files.Count)} · {Ui.FormatSize(group.TotalSize)}", 11.5f, Ui.Muted);
-            var subParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-            {
-                TopMargin = Ui.Dp(this, 2)
-            };
-            info.AddView(sub, subParams);
-            var remove = Ui.Button(this, "✕", Ui.Line, Ui.Muted, 11f, 8, 4);
-            remove.ContentDescription = "Убрать из отправки";
-            remove.Click += (_, _) => RemoveGroup(group);
-            row.AddView(remove, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
-            {
-                LeftMargin = Ui.Dp(this, 6)
-            });
-            _stageContainer.AddView(row, rowParams);
-        }
-
-        var footer = Ui.Row(this);
-        footer.SetGravity(GravityFlags.CenterVertical);
-        var footerParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
-        {
-            TopMargin = Ui.Dp(this, 11)
-        };
-        var addFiles = Ui.LinkButton(this, "+ Файлы");
-        addFiles.Click += (_, _) => PickFiles();
-        footer.AddView(addFiles, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent)
-        {
-            RightMargin = Ui.Dp(this, 8)
-        });
-        var addFolder = Ui.LinkButton(this, "+ Папка");
-        addFolder.Click += (_, _) => PickFolder();
-        footer.AddView(addFolder);
-        footer.AddView(new Space(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        var totalFiles = _groups.Sum(g => g.Files.Count);
-        var totalSize = _groups.Sum(g => g.TotalSize);
-        footer.AddView(Ui.Text(this, $"{Ui.FormatFiles(totalFiles)} · {Ui.FormatSize(totalSize)}", 11.5f, Ui.Muted));
-        _stageContainer.AddView(footer, footerParams);
-    }
-
-    private void RemoveGroup(StagedGroup group)
-    {
-        _groups.Remove(group);
-        DeleteGroupFiles(group);
-        RebuildStage();
-        UpdateBottomBar();
-    }
-
-    private void ClearGroups()
-    {
-        foreach (var group in _groups)
-        {
-            DeleteGroupFiles(group);
-        }
-
-        _groups.Clear();
-        RebuildStage();
-        UpdateBottomBar();
     }
 
     private void DeleteGroupFiles(StagedGroup group)
@@ -879,7 +1137,7 @@ public sealed class MainActivity : Activity
         }
         catch (Exception ex)
         {
-            Toast.MakeText(this, "Не удалось открыть выбор файлов: " + ex.Message, ToastLength.Long)?.Show();
+            ShowNotice("Не удалось открыть выбор файлов: " + ex.Message, NoticeTone.Error, true);
         }
     }
 
@@ -898,7 +1156,7 @@ public sealed class MainActivity : Activity
         }
         catch (Exception ex)
         {
-            Toast.MakeText(this, "Не удалось открыть выбор папки: " + ex.Message, ToastLength.Long)?.Show();
+            ShowNotice("Не удалось открыть выбор папки: " + ex.Message, NoticeTone.Error, true);
         }
     }
 
@@ -919,8 +1177,73 @@ public sealed class MainActivity : Activity
             return;
         }
 
+        if (requestCode == CastScreenRequest)
+        {
+            var target = _pendingCastTarget;
+            var audio = _pendingCastAudio;
+            _pendingCastTarget = null;
+            _pendingCastAudio = false;
+            if (resultCode != Result.Ok || data is null || target is null)
+            {
+                ShowNotice("Трансляция экрана отменена.");
+                return;
+            }
+
+            var serviceIntent = new Intent(this, typeof(CastService))
+                .SetAction(CastService.ActionStartScreen)
+                .PutExtra(CastService.ExtraResultCode, (int)resultCode)
+                .PutExtra(CastService.ExtraData, data)
+                .PutExtra(CastService.ExtraHost, target.IpAddress)
+                .PutExtra(CastService.ExtraPort, target.CastPort)
+                .PutExtra(CastService.ExtraTargetName, target.Name)
+                .PutExtra(CastService.ExtraAudio, audio)
+                .PutExtra(CastService.ExtraSenderId, _session?.Coordinator.DeviceId ?? "")
+                .PutExtra(CastService.ExtraSenderName, _session?.Coordinator.DisplayName ?? "");
+            StartForegroundService(serviceIntent);
+            return;
+        }
+
+        if (requestCode == CastVideoRequest)
+        {
+            var target = _pendingCastTarget;
+            _pendingCastTarget = null;
+            if (resultCode != Result.Ok || data?.Data is null || target is null)
+            {
+                ShowNotice("Выбор видео отменён.");
+                return;
+            }
+
+            var uri = data.Data;
+            var title = QueryDisplayName(uri);
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                title = System.IO.Path.GetFileName(uri.LastPathSegment ?? "") ?? "Видео";
+                if (string.IsNullOrWhiteSpace(title))
+                {
+                    title = "Видео";
+                }
+            }
+
+            var serviceIntent = new Intent(this, typeof(CastService))
+                .SetAction(CastService.ActionStartVideo)
+                .PutExtra(CastService.ExtraUri, uri.ToString() ?? "")
+                .PutExtra(CastService.ExtraTitle, title)
+                .PutExtra(CastService.ExtraHost, target.IpAddress)
+                .PutExtra(CastService.ExtraPort, target.CastPort)
+                .PutExtra(CastService.ExtraTargetName, target.Name)
+                .PutExtra(CastService.ExtraSenderId, _session?.Coordinator.DeviceId ?? "")
+                .PutExtra(CastService.ExtraSenderName, _session?.Coordinator.DisplayName ?? "");
+            StartForegroundService(serviceIntent);
+            return;
+        }
+
         if (resultCode != Result.Ok || data is null)
         {
+            if (requestCode is PickFilesRequest or PickFolderRequest)
+            {
+                ResetPendingSend();
+            }
+
             return;
         }
 
@@ -947,27 +1270,35 @@ public sealed class MainActivity : Activity
             {
                 _ = HandlePickedFilesAsync(uris);
             }
+            else
+            {
+                ResetPendingSend();
+            }
         }
-        else if (requestCode == PickFolderRequest && data.Data is not null)
+        else if (requestCode == PickFolderRequest)
         {
-            _ = HandlePickedFolderAsync(data.Data);
+            if (data.Data is not null)
+            {
+                _ = HandlePickedFolderAsync(data.Data);
+            }
+            else
+            {
+                ResetPendingSend();
+            }
         }
     }
 
     private async Task HandlePickedFilesAsync(IReadOnlyList<AUri> uris)
     {
         _busyStaging = true;
-        RebuildStage();
-        UpdateBottomBar();
+        ShowNotice("Подготовка файлов…");
         try
         {
             var result = await Task.Run(() => CopyPickedFiles(uris));
             RunOnUiThread(() =>
             {
-                _busyStaging = false;
                 AddStagingResult(result);
-                RebuildStage();
-                UpdateBottomBar();
+                FinishStaging();
             });
         }
         catch (Exception ex)
@@ -975,9 +1306,9 @@ public sealed class MainActivity : Activity
             RunOnUiThread(() =>
             {
                 _busyStaging = false;
-                RebuildStage();
-                UpdateBottomBar();
-                Toast.MakeText(this, "Не удалось подготовить файлы: " + ex.Message, ToastLength.Long)?.Show();
+                ResetPendingSend();
+                _groups.Clear();
+                ShowNotice("Не удалось подготовить файлы: " + ex.Message, NoticeTone.Error, true);
             });
         }
     }
@@ -985,17 +1316,14 @@ public sealed class MainActivity : Activity
     private async Task HandlePickedFolderAsync(AUri treeUri)
     {
         _busyStaging = true;
-        RebuildStage();
-        UpdateBottomBar();
+        ShowNotice("Подготовка папки…");
         try
         {
             var result = await Task.Run(() => CopyPickedFolder(treeUri));
             RunOnUiThread(() =>
             {
-                _busyStaging = false;
                 AddStagingResult(result);
-                RebuildStage();
-                UpdateBottomBar();
+                FinishStaging();
             });
         }
         catch (Exception ex)
@@ -1003,11 +1331,76 @@ public sealed class MainActivity : Activity
             RunOnUiThread(() =>
             {
                 _busyStaging = false;
-                RebuildStage();
-                UpdateBottomBar();
-                Toast.MakeText(this, "Не удалось подготовить папку: " + ex.Message, ToastLength.Long)?.Show();
+                ResetPendingSend();
+                _groups.Clear();
+                ShowNotice("Не удалось подготовить папку: " + ex.Message, NoticeTone.Error, true);
             });
         }
+    }
+
+    private void FinishStaging()
+    {
+        _busyStaging = false;
+        if (_session is null)
+        {
+            _groups.Clear();
+            ResetPendingSend();
+            return;
+        }
+
+        var sources = _groups.SelectMany(g => g.Files).ToList();
+        var peerId = _pendingPeerId;
+        var broadcast = _pendingBroadcast;
+        ResetPendingSend();
+        if (sources.Count == 0)
+        {
+            _groups.Clear();
+            return;
+        }
+
+        if (sources.Count > MaxFilesPerTransfer)
+        {
+            ShowNotice(
+                $"Для одной передачи выбрано больше {MaxFilesPerTransfer} файлов. Уберите лишние файлы.",
+                NoticeTone.Warning, true);
+            _groups.Clear();
+            return;
+        }
+
+        try
+        {
+            if (broadcast)
+            {
+                var result = _session.Coordinator.BeginBroadcast(sources);
+                var skipped = result.SkippedNames.Count == 0
+                    ? ""
+                    : " Не отправлено: " + string.Join(", ", result.SkippedNames) + ".";
+                ShowNotice(
+                    $"Отправка на {result.TransferIds.Count} {Ui.DevicesWord(result.TransferIds.Count)}.{skipped}",
+                    result.SkippedNames.Count == 0 ? NoticeTone.Success : NoticeTone.Warning, true);
+            }
+            else if (peerId is not null)
+            {
+                _session.Coordinator.BeginSend(peerId, sources);
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowNotice("Не удалось отправить файлы: " + ex.Message, NoticeTone.Error, true);
+        }
+
+        _groups.Clear();
+        if (_currentScreen == ScreenKind.Main)
+        {
+            RefreshMainDevices();
+        }
+    }
+
+    private void ResetPendingSend()
+    {
+        _pendingPeerId = null;
+        _pendingPeerName = null;
+        _pendingBroadcast = false;
     }
 
     private void AddStagingResult(StagingResult result)
@@ -1022,7 +1415,7 @@ public sealed class MainActivity : Activity
 
         if (result.Warnings.Count > 0)
         {
-            Toast.MakeText(this, string.Join("\n", result.Warnings), ToastLength.Long)?.Show();
+            ShowNotice(string.Join("\n", result.Warnings), NoticeTone.Warning, true);
         }
     }
 
@@ -1240,32 +1633,15 @@ public sealed class MainActivity : Activity
 
     private void ApplyTransfer(TransferSnapshot snapshot)
     {
-        if (!_cards.TryGetValue(snapshot.Id, out var card))
+        UpdateTransferStatusBar();
+        if (_currentScreen == ScreenKind.Main)
         {
-            card = new TransferCardUi(
-                this,
-                snapshot.Id,
-                id => _session?.Coordinator.CancelTransfer(id),
-                OpenLocalFile,
-                ShowAllFiles);
-            _cards[snapshot.Id] = card;
-            _cardOrder.Insert(0, snapshot.Id);
-            _transfersContainer.AddView(card.Root, 0);
-            while (_cardOrder.Count > 60)
-            {
-                var oldId = _cardOrder[^1];
-                _cardOrder.RemoveAt(_cardOrder.Count - 1);
-                if (_cards.Remove(oldId, out var old))
-                {
-                    _transfersContainer.RemoveView(old.Root);
-                }
-            }
+            RefreshMainDevices();
         }
-
-        card.Update(snapshot);
-        _transfersEmpty.Visibility = _cards.Count == 0 ? ViewStates.Visible : ViewStates.Gone;
-        _transfersCountBadge.Visibility = _cards.Count > 0 ? ViewStates.Visible : ViewStates.Gone;
-        _transfersCountBadge.Text = _cards.Count.ToString();
+        else if (_currentScreen == ScreenKind.History)
+        {
+            _historyScreen?.Refresh();
+        }
     }
 
     private void ShowAllFiles(TransferSnapshot snapshot)
@@ -1302,7 +1678,8 @@ public sealed class MainActivity : Activity
         {
             if (!File.Exists(path))
             {
-                Toast.MakeText(this, "Файл не найден — возможно, его переместили или удалили.", ToastLength.Long)?.Show();
+                ShowNotice("Файл не найден — возможно, его переместили или удалили.",
+                    NoticeTone.Warning, true);
                 return;
             }
 
@@ -1317,47 +1694,7 @@ public sealed class MainActivity : Activity
         }
         catch (Exception ex)
         {
-            Toast.MakeText(this, "Не удалось открыть файл: " + ex.Message, ToastLength.Long)?.Show();
-        }
-    }
-
-    private void SendSelected()
-    {
-        if (_session is null || _selectedPeerId is null || _busyStaging || _groups.Count == 0)
-        {
-            return;
-        }
-
-        var sources = _groups.SelectMany(g => g.Files).ToList();
-        if (sources.Count == 0)
-        {
-            return;
-        }
-
-        if (sources.Count > MaxFilesPerTransfer)
-        {
-            Toast.MakeText(this,
-                $"Для одной передачи выбрано больше {MaxFilesPerTransfer} файлов. Уберите лишние папки.",
-                ToastLength.Long)?.Show();
-            return;
-        }
-
-        try
-        {
-            _session.Coordinator.BeginSend(_selectedPeerId, sources);
-            _groups.Clear();
-            RebuildStage();
-            UpdateBottomBar();
-            Toast.MakeText(this, "Передача начата", ToastLength.Short)?.Show();
-            _scroll.Post(() =>
-            {
-                var target = Math.Max(0, _transfersContainer.Top - Ui.Dp(this, 52));
-                _scroll.SmoothScrollTo(0, target);
-            });
-        }
-        catch (Exception ex)
-        {
-            Toast.MakeText(this, "Не удалось отправить файлы: " + ex.Message, ToastLength.Long)?.Show();
+                ShowNotice("Не удалось открыть файл: " + ex.Message, NoticeTone.Error, true);
         }
     }
 
@@ -1365,6 +1702,11 @@ public sealed class MainActivity : Activity
 
     private void RefreshUpdateBanner()
     {
+        if (_updateBanner is null || _updateBannerTitle is null)
+        {
+            return;
+        }
+
         var release = _session?.AvailableUpdate;
         if (release is null)
         {
@@ -1392,7 +1734,7 @@ public sealed class MainActivity : Activity
         }
         catch (Exception ex)
         {
-            Toast.MakeText(this, "Не удалось открыть браузер: " + ex.Message, ToastLength.Long)?.Show();
+                ShowNotice("Не удалось открыть браузер: " + ex.Message, NoticeTone.Error, true);
         }
     }
 
@@ -1563,7 +1905,7 @@ public sealed class MainActivity : Activity
         {
             _offerAwaitingDestination = null;
             _destinationDialogOpen = false;
-            Toast.MakeText(this, "Не удалось открыть выбор папки: " + ex.Message, ToastLength.Long)?.Show();
+            ShowNotice("Не удалось открыть выбор папки: " + ex.Message, NoticeTone.Error, true);
             ShowNextPendingOffer();
         }
     }
@@ -1588,7 +1930,8 @@ public sealed class MainActivity : Activity
             }
             catch (Exception ex)
             {
-                Toast.MakeText(this, "Не удалось закрепить доступ к папке: " + ex.Message, ToastLength.Long)?.Show();
+                ShowNotice("Не удалось закрепить доступ к папке: " + ex.Message,
+                    NoticeTone.Error, true);
             }
 
             var rootDocumentId = DocumentsContract.GetTreeDocumentId(treeUri);
@@ -1625,7 +1968,8 @@ public sealed class MainActivity : Activity
             _offerAwaitingDestination = null;
             _offerRemember = false;
             _destinationDialogOpen = false;
-            Toast.MakeText(this, "Не удалось использовать выбранную папку: " + ex.Message, ToastLength.Long)?.Show();
+                ShowNotice("Не удалось использовать выбранную папку: " + ex.Message,
+                    NoticeTone.Error, true);
             ShowNextPendingOffer();
         }
     }
@@ -1646,7 +1990,7 @@ public sealed class MainActivity : Activity
             : _session.AcceptOffer(offer.TransferId, remember, destinationUri, destinationName);
         if (!ok)
         {
-            Toast.MakeText(this, "Запрос уже неактуален.", ToastLength.Short)?.Show();
+                ShowNotice("Запрос уже неактуален.");
         }
 
         _session.RemovePendingOffer(offer.TransferId);

@@ -10,7 +10,7 @@
     <RootNamespace>Ryadom.App</RootNamespace>
     <ApplicationIcon>..\..\assets\Ryadom.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.6</Version>
+    <Version>1.7</Version>
     <Product>Рядом</Product>
     <AssemblyTitle>Рядом — файлы по локальной сети</AssemblyTitle>
     <Authors>Ryadom</Authors>

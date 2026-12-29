@@ -99,4 +99,9 @@ public static class IdentityCrypto
 
         return builder.ToString();
     }
+
+    public static string BuildClipboardPayload(string requestId, string requesterId)
+    {
+        return $"ryadom-clipboard-v1\n{requestId}\n{requesterId}\n";
+    }
 }

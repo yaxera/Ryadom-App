@@ -12,7 +12,7 @@ A simple app for Windows and Android that transfers files and folders between de
 
 ## Features
 
-- **Local network discovery** — the app finds other running Ryadom instances on Windows and Android and keeps their online/offline status up to date.
+- **Local network discovery** — the app finds other running Ryadom instances on Windows and Android. Only devices that are currently online are listed; unavailable devices are hidden.
 - **Device icons** — the Windows app distinguishes phones from computers: an Android device gets a smartphone icon, and a Windows device keeps the laptop icon.
 - **Receive files from a phone via a browser** — Windows Settings can start a local server, after which a window with a QR code and the full link opens. The files you choose on the phone are saved to the computer's receive folder. The server button and status are also in the header next to the IP address; after closing, the QR window can be reopened by clicking the IP address, and clicking the link under the QR code copies it.
 - **“What's new” window after an update** — after a new version is installed, the Windows app shows the list of changes once in the selected interface language. The same current-version history can be opened at any time with the “What's new?” button after the app name in the header.
@@ -21,13 +21,14 @@ A simple app for Windows and Android that transfers files and folders between de
 - **Receive confirmation** — the recipient sees the sender, file list, and total size, then chooses **Accept** or **Decline**.
 - **Trusted computers** — a checkbox in the incoming-transfer window or a switch in Settings. Files from a selected computer are accepted immediately without questions; trust can be revoked at any time.
 - **Receive folder** — defaults to `Downloads\Ryadom` and can be changed in the main window and Settings. Every folder created by the app has a Latin name (`Ryadom`), so paths work the same on any language version of Windows.
-- **Progress and cancellation** — percentage, progress bar, and completion time for sending and receiving; an active transfer can be canceled.
+- **Progress and cancellation** — percentage, progress bar, and completion time for sending and receiving; an active transfer can be canceled. During an active transfer a rounded status bar with the device and progress slides up from the bottom.
 - **No overwrites** — when names collide, the new file gets a name like `Photo (1).jpg`, while the original remains untouched.
 - **Integrity checks** — SHA-256 of every file is verified before saving. Corrupted data never reaches the receive folder, and temporary files are removed.
 - **Local settings** — computer name, receive folder, device key, and trusted list stay only on this computer.
 - **GitHub updates** — the app checks `yaxera/Ryadom-App` releases at startup and then at the chosen interval (360 minutes by default; the interval in minutes is changed in Settings). When a new version is available, an **Update** button appears in the main window. Clicking it opens a choice: **Always automatic** (download, verify SHA-256, install) or **Manual** (open the GitHub release). The choice is saved and can be changed in Settings.
 - **System tray** — on close, the app asks whether to keep running in the tray or exit. The “Always minimize to tray when clicking X” checkbox turns off this prompt; the tray menu contains **Open Ryadom** / **Exit**. While in the tray, the app keeps receiving files.
-- **Sound notifications** — separate short cues for an incoming request, successful sending, and successful saving on the recipient's computer. Sounds can be turned off with a switch in Settings.
+- **“Retro Wave” sound notifications** — separate short cues for an incoming request, successful sending, and successful saving on the recipient's computer. Sounds can be turned off with a switch in Settings.
+- **Smooth notifications** — messages about actions and modules fade and slide in and out: from the top on Windows, and in a shared bottom overlay across screens on Android.
 - **Open files from transfer history** — file names in completed transfers become links: click a file and it opens in the default app. On Windows, long lists show the first six files and an **Open folder** link; on Android there is an **All files** button.
 - **Two Windows interface languages** — Russian and English. On first launch the app opens in English and shows a language chooser: **English** or **Русский**. The choice is saved permanently and can be changed later in Settings. The Android interface remains Russian for now.
 - **Android version** — sending, confirmation, trust, sounds, and tap-to-open files work on the phone too, with background operation and notifications. See [Android](#android) (documentation in Russian).
@@ -44,7 +45,7 @@ No app installation is needed on iPhone or iPad: on the Windows computer start t
 
 ## Quick start
 
-1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.6-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.5.5-android.apk`.
+1. Download a build from [GitHub Releases](https://github.com/yaxera/Ryadom-App/releases/latest): `Ryadom-1.7-win-x64.zip` or the standalone `Ryadom.exe` for Windows; for Android use `Ryadom-1.7.2-android.apk`.
 2. Run `Ryadom.exe` on two or more computers on the same local network. No installer extraction is needed: `Ryadom.exe` is self-contained and does not require .NET to be installed.
 3. On first launch Windows may ask for network access. Allow access for **private networks**.
 4. Drag files or folders into the send area, choose the computer that appears, and click **Send**.
@@ -58,7 +59,7 @@ If the computers cannot see each other, run `Allow-Firewall.cmd` from the progra
 
 The APK targets Android 11 and newer (API 30+), architectures `arm64-v8a` and `x86_64`.
 
-1. Download `Ryadom-1.5.5-android.apk` from the release, open it on the phone, and confirm installation (Android may ask to allow installation from this source).
+1. Download `Ryadom-1.7.2-android.apk` from the release, open it on the phone, and confirm installation (Android may ask to allow installation from this source).
 2. Connect the phone and computer to the same Wi-Fi network and launch Ryadom on both. On first launch allow notifications — without them background status and requests are not visible while the app is minimized.
 3. On the phone tap **Choose files** or **Choose folder**, select the computer under **Send to**, and tap **Send**. Confirm the transfer on the computer as usual.
 4. Incoming files on Android are saved to **Downloads / Ryadom** (copies in public Downloads) and can be opened directly from the transfer card. Tap a file name to open it in the Android app assigned to that file type.
@@ -149,7 +150,7 @@ The app queries the public GitHub API at startup (after 1.5 seconds) and then at
 
 ![Close window prompt](docs/screenshot-tray.png)
 
-A main stable release must use a tag like `v1.7`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. The current 1.6 release is prepared this way; the Android APK remains version 1.5.5. A beta release `1.x.x` is published with the **pre-release** flag and “бета” / “beta” in its title and description; it does not become `latest`. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top. The release description lists what was actually done and changed. For 1.5.8.1 and 1.5.8.2 “Minor changes” was used at the user's request; starting with 1.6, actual changes are listed again in both main and beta releases.
+A main stable release must use a tag like `v1.7`, be published (not a draft or pre-release), and contain the assets `Ryadom.exe`, `Ryadom-<version>-win-x64.zip`, `Ryadom-<version>-android.apk`, and `SHA256SUMS.txt`. Windows and Android 1.7 builds are prepared; publishing happens only after separate approval. A beta release `1.x.x` is published with the **pre-release** flag and “бета” / “beta” in its title and description; it does not become `latest`. Every release description is published in two languages: Russian first (the base language), then English, with language switch links at the top. The release description lists what was actually done and changed. For 1.5.8.1 and 1.5.8.2 “Minor changes” was used at the user's request; starting with 1.6, actual changes are listed again in both main and beta releases.
 
 ![Update installation method chooser](docs/screenshot-update-choice.png)
 
@@ -159,13 +160,13 @@ After installing a new version, the Windows app shows a **What's new** window on
 
 ## Sounds and opening files
 
-`assets/sounds` contains three original short WAV cues embedded in the app:
+`assets/sounds` contains three original short WAV cues from the **“Retro Wave”** pack embedded in the Windows and Android apps:
 
 | Event | Sound |
 |---|---|
-| Incoming transfer request (confirmation window) | `request.wav` — a soft ascending arpeggio |
-| Files successfully delivered to the recipient's computer | `sent.wav` — a short ascending cue on the sender |
-| Files successfully received and saved | `received.wav` — a warm cue on the recipient |
+| Incoming transfer request (confirmation window) | `request.wav` — a soft ascending C5–E5–G5 arpeggio on a vibrato synth |
+| Files successfully delivered to the recipient's computer | `sent.wav` — a short bright G5–C6 rise |
+| Files successfully received and saved | `received.wav` — a calm E5–C5 descending answer |
 
 The request sound plays once per incoming request. The completion sound plays once per transfer when it reaches Delivered / Saved. If the app is minimized to tray, sounds keep working; when a transfer request arrives, the confirmation window opens automatically. The **Sound notifications** switch is in Settings and is enabled by default. If an audio device is unavailable, file transfers are not interrupted.
 
@@ -188,6 +189,7 @@ In a completed transfer card, file names appear as links under the status. Click
 - At most 20,000 files per transfer. Empty folders, hidden and system files, and reparse points are not transferred.
 - On cancellation or an error on the recipient side, partially written files are not saved. On the sender side, cancellation immediately marks the transfer canceled; the recipient sees that the sender interrupted the transfer.
 - History of the last 60 transfers in the current session is not saved between launches. The list of recently seen offline computers also lives until restart (trusted devices are persisted).
+- **Ryadom.Cast** for Yandex TV and the **Cast to TV** module are in alpha. Failures on some set-top boxes, firmware limitations, and unstable behavior are possible before a stable release.
 
 ## Building from source
 
@@ -211,9 +213,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\build-android.ps1
 ```
 
-`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.6-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
+`build.ps1` publishes a self-contained `win-x64` single-file build, copies the user guide and firewall script, and packs everything into `dist\Ryadom-1.7-win-x64.zip`. `-SkipTests` and `-NoZip` skip the corresponding steps. The `dist` folder is created locally and not stored in Git; ready files are attached to the GitHub Release.
 
-`build-android.ps1` builds `net9.0-android` and copies the signed APK to `dist\Ryadom-1.5.5-android.apk`. It expects Android SDK at `C:\Android\Sdk` and JDK at `C:\Android\jdk` (override with `-SdkDirectory` and `-JdkDirectory`). The signing key defaults to `%USERPROFILE%\.android\ryadom-release.keystore`, and the password is read from `RYADOM_ANDROID_KEYSTORE_PASSWORD` or from `ryadom-release-password.txt` next to the key. The private key and password are not part of the repository; without them the script builds a debug-signed APK suitable for testing only. Use the same key when installing updates over an existing version.
+`build-android.ps1` builds `net9.0-android` and copies the signed APK to `dist\Ryadom-1.7.2-android.apk`. It expects Android SDK at `C:\Android\Sdk` and JDK at `C:\Android\jdk` (override with `-SdkDirectory` and `-JdkDirectory`). The signing key defaults to `%USERPROFILE%\.android\ryadom-release.keystore`, and the password is read from `RYADOM_ANDROID_KEYSTORE_PASSWORD` or from `ryadom-release-password.txt` next to the key. The private key and password are not part of the repository; without them the script builds a debug-signed APK suitable for testing only. Use the same key when installing updates over an existing version.
 
 On every push to `main` and every pull request, GitHub Actions (`.github/workflows/build.yml`) builds the solution, runs the integration tests, and uploads the portable build as an artifact.
 

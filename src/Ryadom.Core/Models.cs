@@ -57,7 +57,31 @@ public sealed record PeerInfo(
     bool IsOnline,
     DateTimeOffset LastSeenUtc,
     string PublicKey,
-    string DeviceType = "desktop");
+    string DeviceType = "desktop",
+    string AppVersion = "",
+    bool ClipboardAvailable = false,
+    int CastPort = 0);
+
+public sealed class TransferHistoryEntry
+{
+    public string Id { get; set; } = "";
+    public TransferDirection Direction { get; set; }
+    public string PeerId { get; set; } = "";
+    public string PeerName { get; set; } = "";
+    public List<TransferFile> Files { get; set; } = new();
+    public long TotalBytes { get; set; }
+    public long BytesTransferred { get; set; }
+    public TransferStatus Status { get; set; }
+    public string? Message { get; set; }
+    public string? SavedFolder { get; set; }
+    public List<string> LocalFilePaths { get; set; } = new();
+    public DateTimeOffset StartedAtUtc { get; set; }
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+}
+
+public sealed record BroadcastResult(
+    IReadOnlyList<string> TransferIds,
+    IReadOnlyList<string> SkippedNames);
 
 public sealed record SendSource(string SourcePath, string RelativePath, long Size);
 
